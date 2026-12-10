@@ -9,9 +9,22 @@ import pytest
 # Переменные окружения по умолчанию задаются до импорта приложения.
 os.environ.pop("APP_VERSION", None)
 os.environ["DEV_MODE"] = "1"  # тесты идут в режиме разработки; боевой режим включают сами тесты
+# Тесты идут под ролью приложения; миграции и CREATE DATABASE - под владельцем, очистка журнала -
+# под служебной ролью (spec-4, 3.6).
 os.environ.setdefault(
-    "DATABASE_URL", "postgresql+psycopg://leaderhelp:leaderhelp@localhost:5432/leaderhelp_test"
+    "DATABASE_URL",
+    "postgresql+psycopg://leaderhelp_app:leaderhelp_app@localhost:5432/leaderhelp_test",
 )
+os.environ.setdefault(
+    "MIGRATION_DATABASE_URL",
+    "postgresql+psycopg://leaderhelp:leaderhelp@localhost:5432/leaderhelp_test",
+)
+os.environ.setdefault(
+    "CLEANUP_DATABASE_URL",
+    "postgresql+psycopg://leaderhelp_cleanup:leaderhelp_cleanup@localhost:5432/leaderhelp_test",
+)
+os.environ.setdefault("APP_DB_PASSWORD", "leaderhelp_app")
+os.environ.setdefault("CLEANUP_DB_PASSWORD", "leaderhelp_cleanup")
 os.environ["CELERY_EAGER"] = "1"
 os.environ["LIVE_BUS"] = "memory"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))

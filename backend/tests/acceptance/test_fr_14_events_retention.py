@@ -29,6 +29,7 @@ NOW = datetime(2030, 6, 1, 3, 0, tzinfo=UTC)
 
 @pytest.fixture(autouse=True)
 def shared_task_session(db: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Шаги журнала item_events и llm_calls идут служебным подключением (spec-4, 3.3): заглушка."""
     from app.modules.analytics import tasks
 
     @contextmanager
@@ -36,6 +37,7 @@ def shared_task_session(db: Session, monkeypatch: pytest.MonkeyPatch) -> None:
         yield db
 
     monkeypatch.setattr(tasks, "SessionLocal", shared)
+    monkeypatch.setattr(tasks, "_purge_journal", lambda now: {"llm_calls": 0, "item_events": 0})
 
 
 def run_cleanup() -> dict[str, int]:

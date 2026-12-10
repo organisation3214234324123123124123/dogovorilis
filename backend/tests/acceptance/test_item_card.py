@@ -336,7 +336,7 @@ def item_in(world: World, status: ItemStatus, person):
 TRANSITIONS = [
     (ItemStatus.PENDING, {"edit", "done", "reschedule", "cancel", "reassign"}),
     (ItemStatus.ACCEPTED, {"edit", "done", "reschedule", "cancel", "reassign"}),
-    (ItemStatus.DISPUTED, {"edit", "cancel", "reassign"}),
+    (ItemStatus.DISPUTED, {"edit", "reschedule", "cancel", "reassign"}),
     (ItemStatus.DONE, {"reopen"}),
     (ItemStatus.CANCELLED, set()),
 ]

@@ -115,6 +115,7 @@ def mailbox(db: Session, monkeypatch):
                     "subject": message["Subject"],
                     "text": body.get_content() if body else "",
                     "html": html.get_content() if html else "",
+                    "message": message,
                 }
             )
             box.heads.append(current[-1])
@@ -240,8 +241,12 @@ def hash_is_stored(db: Session, token: str) -> bool:
 
 def raw_token_stored_anywhere(db: Session, token: str) -> bool:
     """Токен как текст в любой строке любой таблицы (колонки text/json/varchar целиком)."""
+    # alembic_version - служебная таблица миграций: роли приложения её не читают (spec-4, 3.1).
     tables = db.execute(
-        text("select tablename from pg_tables where schemaname = 'public'")
+        text(
+            "select tablename from pg_tables "
+            "where schemaname = 'public' and tablename <> 'alembic_version'"
+        )
     ).scalars()
     return any(
         db.execute(

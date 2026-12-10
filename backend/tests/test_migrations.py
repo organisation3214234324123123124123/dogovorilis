@@ -34,13 +34,14 @@ def reset_caches() -> None:
 
 @pytest.fixture
 def scratch_url(db, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
-    base = make_url(os.environ["DATABASE_URL"])
+    # CREATE DATABASE и миграции - под владельцем схемы (MIGRATION_DATABASE_URL).
+    base = make_url(os.environ["MIGRATION_DATABASE_URL"])
     name = f"leaderhelp_mig_{uuid.uuid4().hex[:8]}"
     admin = create_engine(base.set(database="postgres"), isolation_level="AUTOCOMMIT")
     with admin.connect() as conn:
         conn.execute(text(f'CREATE DATABASE "{name}"'))
     url = base.set(database=name).render_as_string(hide_password=False)
-    monkeypatch.setenv("DATABASE_URL", url)
+    monkeypatch.setenv("MIGRATION_DATABASE_URL", url)
     reset_caches()
     try:
         yield url

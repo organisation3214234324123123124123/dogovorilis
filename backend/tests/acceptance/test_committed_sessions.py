@@ -1,8 +1,9 @@
 """Проверки, которым нужны настоящие коммиты и отдельные сессии.
 
-Изоляция откатом здесь не годится: флаг чистки в триггере item_events действует до конца
-транзакции, а гонку нумерации можно воспроизвести только двумя соединениями. Данные
-создаются коммитом и удаляются в конце теста (каскадом от пользователя).
+Изоляция откатом здесь не годится: очистка журнала идёт служебным подключением
+(leaderhelp_cleanup), его результат виден другим соединениям только после commit, а гонку
+нумерации можно воспроизвести только двумя соединениями. Данные создаются коммитом и удаляются
+в конце теста (каскадом от пользователя; llm_calls - прямым DELETE под ролью приложения).
 """
 
 import threading
@@ -11,11 +12,12 @@ from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.exc import DBAPIError
 
 from app.core.db import SessionLocal, get_engine
-from app.models import Person
+from app.models import Item, ItemEvent, Person
+from app.modules.llm.models import LlmCall, LlmOutcome, LlmTask
 from app.modules.series import service as series_service
 from tests.factories import (
     make_event,
@@ -78,6 +80,10 @@ def test_concurrent_anonymization_of_one_host_gives_distinct_numbers(
 
 
 def test_direct_delete_of_item_events_still_refused_after_cleanup_task(migrated_db: None) -> None:
+    """После очистки роль приложения по-прежнему не удаляет журнал: нет права DELETE (42501).
+
+    Триггер append-only остаётся запасным барьером для владельца; его проверяет test_db_roles.py.
+    """
     from app.modules.analytics.tasks import cleanup_retention
 
     with SessionLocal(bind=get_engine()) as s:
@@ -94,9 +100,66 @@ def test_direct_delete_of_item_events_still_refused_after_cleanup_task(migrated_
             left = {r[0] for r in s.execute(text("SELECT id FROM item_events"))}
             assert old_id not in left
             assert fresh_id in left
-            with pytest.raises(DBAPIError, match="append-only"):
+            with pytest.raises(DBAPIError) as info:
                 s.execute(text("DELETE FROM item_events WHERE id = :id"), {"id": fresh_id})
+            assert info.value.orig.sqlstate == "42501"
     finally:
         with SessionLocal(bind=get_engine()) as s:
             s.execute(text("DELETE FROM users WHERE id = :id"), {"id": user_id})
+            s.commit()
+
+
+def test_item_events_older_than_a_year_deleted_younger_kept(migrated_db: None) -> None:
+    """Шаг item_events идёт служебным подключением и виден после commit (BR-20, AC-6)."""
+    from app.modules.analytics.tasks import cleanup_retention
+
+    now = datetime.now(UTC)
+    with SessionLocal(bind=get_engine()) as s:
+        user = make_user(s)
+        item = make_item(s, make_meeting(s, make_series(s, user)))
+        old = make_event(s, item, created_at=now - timedelta(days=366))
+        young = make_event(s, item, created_at=now - timedelta(days=364))
+        user_id, item_id, old_id, young_id = user.id, item.id, old.id, young.id
+        s.commit()
+    try:
+        cleanup_retention()
+        with SessionLocal(bind=get_engine()) as s:
+            left = set(s.scalars(select(ItemEvent.id).where(ItemEvent.item_id == item_id)))
+            assert s.get(Item, item_id) is not None
+        assert old_id not in left
+        assert young_id in left
+    finally:
+        with SessionLocal(bind=get_engine()) as s:
+            s.execute(text("DELETE FROM users WHERE id = :id"), {"id": user_id})
+            s.commit()
+
+
+def test_llm_calls_older_than_a_year_deleted_younger_kept(migrated_db: None) -> None:
+    """Шаг llm_calls идёт служебным подключением и виден после commit (BR-20, AC-6)."""
+    from app.modules.analytics.tasks import cleanup_retention
+
+    now = datetime.now(UTC)
+    with SessionLocal(bind=get_engine()) as s:
+        calls = [
+            LlmCall(
+                task=LlmTask.PARSE,
+                provider="stub",
+                model="stub",
+                outcome=LlmOutcome.OK,
+                created_at=created,
+            )
+            for created in (now - timedelta(days=366), now - timedelta(days=364))
+        ]
+        s.add_all(calls)
+        s.commit()
+        old_id, young_id = calls[0].id, calls[1].id
+    try:
+        cleanup_retention()
+        with SessionLocal(bind=get_engine()) as s:
+            left = set(s.scalars(select(LlmCall.id).where(LlmCall.id.in_([old_id, young_id]))))
+        assert old_id not in left
+        assert young_id in left
+    finally:
+        with SessionLocal(bind=get_engine()) as s:
+            s.execute(delete(LlmCall).where(LlmCall.id.in_([old_id, young_id])))
             s.commit()

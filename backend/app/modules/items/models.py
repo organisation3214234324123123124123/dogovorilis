@@ -90,6 +90,9 @@ class Item(Base):
         ForeignKey("persons.id", ondelete="RESTRICT"), index=True
     )
     due_date: Mapped[date | None]
+    # Исходный срок, последний, который выставил ведущий: от него считается граница BR-6 (60 дней).
+    # Внутреннее поле, наружу не отдаётся (кроме max_due_date на странице по ссылке).
+    host_due_date: Mapped[date | None]
     due_text: Mapped[str | None] = mapped_column(String(100))
     done_criteria: Mapped[str | None] = mapped_column(String(500))
     manual_fields: Mapped[list[str]] = mapped_column(

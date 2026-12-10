@@ -159,6 +159,10 @@ class MeetingDetail(MeetingRead):
     participants: list[ParticipantRead]
     agenda: list[AgendaItemRead]
     items: list[ItemRead]
+    is_empty: bool = Field(
+        description="За встречу не зафиксировано ни одного решения (пунктов нет, в том числе "
+        "после удаления всех)"
+    )
     open_gaps_count: int = Field(description="Счётчик «осталось N пробелов»", examples=[2])
     events_version: int = Field(
         description="Номер последнего события панели на момент ответа (FR-14): точка для resync",
@@ -199,6 +203,11 @@ class SendRequest(BaseModel):
         False,
         description="Разослать, хотя пробелы остались (OQ-03). Без флага и с пробелами - "
         "422 GAPS_OPEN",
+    )
+    confirm_empty: bool = Field(
+        False,
+        description="Разослать встречу без решений (пустой итог). Без флага и без пунктов - "
+        "422 EMPTY_MEETING",
     )
 
 

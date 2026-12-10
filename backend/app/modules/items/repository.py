@@ -3,7 +3,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 from datetime import date, datetime
 
-from sqlalchemy import Select, func, select, text, update
+from sqlalchemy import ColumnElement, Date, Select, and_, cast, func, literal, select, update
 from sqlalchemy import delete as sql_delete
 from sqlalchemy.orm import Session
 
@@ -178,6 +178,20 @@ def list_for_series(
     return list(db.scalars(page)), total
 
 
+def _on_time(tz: ColumnElement[str] | str) -> ColumnElement[bool]:
+    """Сделан в срок (FR-44, PRD): статус done, локальная дата done_at по поясу не позже срока."""
+    done_day = func.date(func.timezone(tz, Item.done_at))
+    return (Item.status == ItemStatus.DONE) & (done_day <= Item.due_date)
+
+
+def _due_in_period(due_from: date, due_to: date) -> tuple[ColumnElement[bool], ...]:
+    """Пункты со сроком в периоде; черновики и снятые не считаются (FR-44)."""
+    return (
+        Item.due_date.between(due_from, due_to),
+        Item.status.not_in((ItemStatus.DRAFT, ItemStatus.CANCELLED)),
+    )
+
+
 def on_time_counts(
     db: Session,
     series_id: uuid.UUID,
@@ -190,17 +204,40 @@ def on_time_counts(
     """(сделано в срок, всего) по отправленным пунктам со сроком в [due_from, due_to]; снятые не
     считаются (FR-44).
     """
-    done_day = func.date(func.timezone(tz, Item.done_at))
-    on_time = (Item.status == ItemStatus.DONE) & (done_day <= Item.due_date)
-    stmt = select(func.count().filter(on_time), func.count()).where(
-        Item.series_id == series_id,
-        Item.due_date.between(due_from, due_to),
-        Item.status.not_in((ItemStatus.DRAFT, ItemStatus.CANCELLED)),
+    stmt = select(func.count().filter(_on_time(tz)), func.count()).where(
+        Item.series_id == series_id, *_due_in_period(due_from, due_to)
     )
     if assignee_person_id:
         stmt = stmt.where(Item.assignee_person_id == assignee_person_id)
     done, total = db.execute(stmt).one()
     return done, total
+
+
+def on_time_counts_by_series(
+    db: Session, due_from: date, due_to: date, now: datetime
+) -> dict[uuid.UUID, tuple[int, int, int]]:
+    """По сериям: (в срок, закрытых, ожидают) для пунктов со сроком в [due_from, due_to].
+
+    Метрика №1 (spec-3, AC-6).
+
+    Срок раньше сегодняшней даты по поясу серии - окно закрыто, это знаменатель. Срок сегодня и
+    позже - ждёт (pending), даже если пункт уже сделан (spec-3, AC-6). Условие «в срок» то же, что
+    в on_time_counts. now передаётся параметром, а не берётся из SQL now().
+    """
+    today = cast(func.timezone(Series.timezone, literal(now)), Date)
+    closed = Item.due_date < today
+    rows = db.execute(
+        select(
+            Item.series_id,
+            func.count().filter(and_(closed, _on_time(Series.timezone))),
+            func.count().filter(closed),
+            func.count().filter(~closed),
+        )
+        .join(Series, Series.id == Item.series_id)
+        .where(*_due_in_period(due_from, due_to))
+        .group_by(Item.series_id)
+    ).all()
+    return {sid: (int(done), int(total), int(pending)) for sid, done, total, pending in rows}
 
 
 def events(db: Session, item_id: uuid.UUID) -> list[ItemEvent]:
@@ -346,7 +383,11 @@ def clear_person_comments(db: Session, person_id: uuid.UUID, now: datetime) -> i
 
 
 def delete_events_before(db: Session, cutoff: datetime, limit: int) -> int:
-    db.execute(text("SELECT set_config('app.retention_cleanup', 'on', true)"))
+    """Удаляет строки журнала item_events старше cutoff, не больше limit.
+
+    Вызывается только в сессии служебной роли leaderhelp_cleanup (spec-4, 3.3): у роли
+    приложения нет права DELETE на item_events.
+    """
     result = db.execute(
         sql_delete(ItemEvent).where(
             ItemEvent.id.in_(select(ItemEvent.id).where(ItemEvent.created_at < cutoff).limit(limit))

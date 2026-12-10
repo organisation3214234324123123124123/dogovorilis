@@ -93,7 +93,7 @@ ALLOWED_ACTIONS: dict[ItemStatus, tuple[HostAction, ...]] = {
     ItemStatus.DRAFT: ("edit",),
     ItemStatus.PENDING: ("edit", "done", "reschedule", "cancel", "reassign"),
     ItemStatus.ACCEPTED: ("edit", "done", "reschedule", "cancel", "reassign"),
-    ItemStatus.DISPUTED: ("edit", "cancel", "reassign"),
+    ItemStatus.DISPUTED: ("edit", "reschedule", "cancel", "reassign"),
     ItemStatus.DONE: ("reopen",),
     ItemStatus.CANCELLED: (),
 }
@@ -532,6 +532,7 @@ def update_item(
     due_changed = "due_date" in changed
     if sent and due_changed:
         item.reschedule_count += 1
+        item.host_due_date = item.due_date
     item.version += 1
     db.flush()
 
@@ -746,9 +747,11 @@ def _do_done(db: Session, user: User, item: Item, series: Series, now: datetime)
 def _do_reschedule(
     db: Session, item: Item, series: Series, now: datetime, body: RescheduleAction
 ) -> ItemAction:
-    _require_status(item, tuple(OPEN_STATUSES))
+    _require_status(item, (*OPEN_STATUSES, ItemStatus.DISPUTED))
     if body.due_date < today_in(series.timezone):
         raise ValidationFailed("Срок не может быть в прошлом", code="DUE_IN_PAST", field="due_date")
+    # Перенос ведущего задаёт новый исходный срок (BR-6): от него считается граница исполнителя.
+    item.host_due_date = body.due_date
     item.due_date = body.due_date
     item.reschedule_count += 1
     return ItemAction.RESCHEDULED
@@ -878,7 +881,7 @@ def _hand_over(
             person_id=previous,
             dedupe_key=f"{item.id}:ITEM_REASSIGNED:{previous}:{item.version}",
             scheduled_for=now,
-            payload={"what": item.what or item.raw_text},
+            payload=content.item_reassigned(db, item),
         )
 
 
@@ -901,6 +904,7 @@ def send_draft(db: Session, user: User, item: Item, now: datetime) -> None:
     agreed = item.accepted_in_meeting and item.assignee_person_id is not None
     item.status = ItemStatus.ACCEPTED if agreed else ItemStatus.PENDING
     item.sent_at = now
+    item.host_due_date = item.due_date
     if agreed:
         item.accepted_at = now
     db.flush()
@@ -950,10 +954,21 @@ def send_item(db: Session, user: User, item: Item, series: Series, now: datetime
     )
 
 
+def reschedule_limit_base(item: Item) -> date | None:
+    """База границы BR-6 «не позже +60 дней»: исходный срок пункта (host_due_date). У строк,
+    созданных до host_due_date, он пуст - тогда база текущий срок. None, если срока не было:
+    верхней границы нет.
+    """
+    if item.host_due_date is not None:
+        return item.host_due_date
+    return item.due_date
+
+
 def _check_new_due(item: Item, series: Series, due: date) -> None:
     if due < today_in(series.timezone):
         raise ValidationFailed("Срок не может быть в прошлом", code="DUE_IN_PAST", field="due_date")
-    if item.due_date and due > item.due_date + confirm_service.RESCHEDULE_LIMIT:
+    base = reschedule_limit_base(item)
+    if base is not None and due > base + confirm_service.RESCHEDULE_LIMIT:
         raise ValidationFailed(
             "Новый срок не позже исходного плюс 60 дней", code="DUE_TOO_LATE", field="due_date"
         )
@@ -992,6 +1007,11 @@ def _answer(
     if action == "reschedule":
         assert due_date is not None
         _check_new_due(item, series, due_date)
+        # Запасной вариант (старая строка или пункт без срока): исходный срок фиксируется до смены,
+        # иначе граница уехала бы с каждым переносом. У пункта без срока первый принятый срок
+        # становится исходным.
+        if item.host_due_date is None:
+            item.host_due_date = item.due_date or due_date
         item.due_date = due_date
         item.reschedule_count += 1
         item.status = ItemStatus.ACCEPTED

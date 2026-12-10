@@ -20,6 +20,7 @@ from app.modules.llm.client import get_llm_client
 from app.modules.notifications import content
 from app.modules.notifications import service as notifications_service
 from app.modules.notifications.models import NotificationType
+from app.modules.notifications.render import NO_DECISIONS
 from app.modules.series import repository
 from app.modules.series.models import (
     LOAD_WARNING_THRESHOLD_DEFAULT,
@@ -70,6 +71,10 @@ def get_owned_series(db: Session, user: User, series_id: uuid.UUID) -> Series:
     if series is None:
         raise NotFound("Серия не найдена")
     return series
+
+
+def first_active_series(db: Session, user: User) -> Series | None:
+    return repository.first_active_series(db, user.id)
 
 
 def get_owned_meeting(db: Session, user: User, meeting_id: uuid.UUID) -> tuple[Meeting, Series]:
@@ -178,6 +183,7 @@ def _detail(db: Session, meeting: Meeting, series: Series) -> MeetingDetail:
             for a in repository.agenda(db, meeting.id)
         ],
         items=items,
+        is_empty=not items,
         open_gaps_count=sum(len(i.gaps) for i in items),
         events_version=meeting.events_version,
     )
@@ -555,11 +561,14 @@ def _queue_summaries(db: Session, meeting: Meeting, all_sent: list[Item], now: d
 def _send_result(
     meeting: Meeting, counters: dict[str, int], *, items_sent: int, queued: int, already_sent: bool
 ) -> SendResult:
+    sent_at = meeting.summary_sent_at.astimezone(UTC) if meeting.summary_sent_at else None
+    meeting_read = MeetingRead.model_validate(meeting)
+    meeting_read.summary_sent_at = sent_at
     return SendResult(
         meeting_id=meeting.id,
         status=meeting.status,
-        summary_sent_at=meeting.summary_sent_at,
-        meeting=MeetingRead.model_validate(meeting),
+        summary_sent_at=sent_at,
+        meeting=meeting_read,
         items_sent=items_sent,
         notifications_queued=queued,
         already_sent=already_sent,
@@ -583,6 +592,11 @@ def send_summary(db: Session, user: User, meeting_id: uuid.UUID, body: SendReque
     }
     if meeting.status == MeetingStatus.SENT:
         return _send_result(meeting, counters, items_sent=0, queued=0, already_sent=True)
+    if not items and not body.confirm_empty:
+        raise ValidationFailed(
+            "За встречу не зафиксировано ни одного решения. Подтвердите отправку пустого итога",
+            code="EMPTY_MEETING",
+        )
     drafts = [i for i in items if i.status == ItemStatus.DRAFT]
     open_gaps = sum(len(gaps.get(i.id, [])) for i in drafts)
     if open_gaps and not body.confirm_open_gaps:
@@ -634,6 +648,8 @@ def summary_text(db: Session, user: User, meeting_id: uuid.UUID) -> SummaryText:
     names = repository.persons(db, [i.assignee_person_id for i in items if i.assignee_person_id])
     day = meeting.planned_start.astimezone(ZoneInfo(series.timezone))
     lines = [f"Итоги встречи «{series.title}», {day:%d.%m}"]
+    if not items:
+        lines.append(NO_DECISIONS)
     for number, item in enumerate(items, start=1):
         person = names.get(item.assignee_person_id) if item.assignee_person_id else None
         due = f", до {item.due_date:%d.%m}" if item.due_date else ""

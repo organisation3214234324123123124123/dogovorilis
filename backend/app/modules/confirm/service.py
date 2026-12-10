@@ -60,6 +60,7 @@ def _active_link(db: Session, token: str) -> AccessLink:
 
 
 def _public_item(item: Item) -> PublicItem:
+    base = items_service.reschedule_limit_base(item)
     return PublicItem(
         id=item.id,
         what=item.what or item.raw_text,
@@ -68,7 +69,7 @@ def _public_item(item: Item) -> PublicItem:
         status=item.status,
         accepted_in_meeting=item.accepted_in_meeting,
         allowed_actions=_ACTIONS.get(item.status, []),
-        max_due_date=item.due_date + RESCHEDULE_LIMIT if item.due_date else None,
+        max_due_date=base + RESCHEDULE_LIMIT if base is not None else None,
     )
 
 

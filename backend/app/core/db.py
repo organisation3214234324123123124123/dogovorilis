@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Iterator
 from datetime import datetime
 from enum import StrEnum
@@ -5,11 +6,14 @@ from functools import lru_cache
 from typing import Annotated, ClassVar
 
 from fastapi import Depends
-from sqlalchemy import DateTime, Engine, Enum, MetaData, create_engine, func
+from sqlalchemy import DateTime, Engine, Enum, MetaData, create_engine, func, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 from app.core.config import get_settings
 from app.core.errors import AppError
+
+logger = logging.getLogger(__name__)
 
 NAMING_CONVENTION = {
     "ix": "ix_%(column_0_label)s",
@@ -37,6 +41,61 @@ def created_at_column() -> Mapped[datetime]:
 @lru_cache
 def get_engine() -> Engine:
     return create_engine(get_settings().database_url, pool_pre_ping=True)
+
+
+@lru_cache
+def get_cleanup_engine() -> Engine:
+    """Служебное подключение очистки журнала (роль leaderhelp_cleanup), spec-4, 3.3."""
+    url = get_settings().cleanup_database_url
+    if not url:
+        raise RuntimeError(
+            "CLEANUP_DATABASE_URL не задан: очистка журнала работает только под служебной "
+            "ролью leaderhelp_cleanup"
+        )
+    return create_engine(url, pool_pre_ping=True)
+
+
+def check_not_owner(engine: Engine, *, dev_mode: bool) -> None:
+    """Процесс не должен работать под суперпользователем или владельцем item_events (spec-4, 3.5).
+
+    Владелец может отключить триггер журнала, поэтому в боевом режиме процесс не стартует.
+    В DEV_MODE только предупреждение в лог.
+    """
+    try:
+        with engine.connect() as conn:
+            user = conn.execute(text("SELECT current_user")).scalar_one()
+            is_super = conn.execute(
+                text("SELECT rolsuper FROM pg_roles WHERE rolname = current_user")
+            ).scalar_one()
+            owner = conn.execute(
+                text(
+                    "SELECT tableowner FROM pg_tables "
+                    "WHERE schemaname = 'public' AND tablename = 'item_events'"
+                )
+            ).scalar_one_or_none()
+    except OperationalError as exc:
+        # В DEV_MODE API с недоступной БД стартует: /health отвечает 503, как и раньше.
+        if dev_mode:
+            logger.warning(
+                "проверка роли БД пропущена: база недоступна (%s)", exc.__class__.__name__
+            )
+            return
+        raise
+    problems = []
+    if is_super:
+        problems.append("суперпользователь")
+    if owner == user:
+        problems.append("владелец таблицы item_events")
+    if not problems:
+        return
+    message = (
+        f"Подключение к БД под ролью {user} недопустимо ({', '.join(problems)}): "
+        "DATABASE_URL должен указывать на роль leaderhelp_app"
+    )
+    if dev_mode:
+        logger.warning(message)
+        return
+    raise RuntimeError(message)
 
 
 SessionLocal = sessionmaker(autoflush=False, expire_on_commit=False)

@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from app.core.config import get_settings
 from app.models import AnalyticsEvent
 from app.modules.items.models import ItemStatus
-from tests.factories import World, make_access_link, make_person
+from tests.factories import World, make_access_link, make_person, use_strong_db_urls
 
 pytestmark = pytest.mark.fr("FR-31")
 
@@ -273,6 +273,7 @@ def test_csrf_cookie_is_secure_outside_dev(
     client: TestClient, own_item, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("DEV_MODE", "0")
+    use_strong_db_urls(monkeypatch)
     monkeypatch.setenv("SECRET_KEY", "x" * 40)
     get_settings.cache_clear()
     try:

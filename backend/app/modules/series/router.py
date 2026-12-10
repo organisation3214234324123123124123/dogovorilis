@@ -238,7 +238,10 @@ def open_closure(meeting_id: uuid.UUID, db: SessionDep, user: CurrentUser) -> Me
         404,
         409,
         422,
-        notes={422: "Остались пробелы, нужен confirm_open_gaps (GAPS_OPEN)"},
+        notes={
+            422: "Остались пробелы, нужен confirm_open_gaps (GAPS_OPEN); встреча без решений, "
+            "нужен confirm_empty (EMPTY_MEETING)"
+        },
     ),
 )
 def send_summary(

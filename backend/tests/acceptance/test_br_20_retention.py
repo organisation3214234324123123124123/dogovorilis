@@ -10,8 +10,7 @@ from freezegun import freeze_time
 from sqlalchemy import insert, select, text
 from sqlalchemy.orm import Session
 
-from app.models import AccessLink, AnalyticsEvent, Item, ItemEvent, Notification, Person
-from app.modules.llm.models import LlmCall, LlmOutcome, LlmTask
+from app.models import AccessLink, AnalyticsEvent, Item, Notification, Person
 from app.modules.notifications.models import NotificationStatus, NotificationType
 from app.modules.series.models import SeriesStatus
 from tests.factories import (
@@ -33,7 +32,11 @@ TASK = "app.modules.analytics.tasks.cleanup_retention"
 
 @pytest.fixture(autouse=True)
 def shared_task_session(db: Session, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Задача открывает свою сессию; в тесте она работает в транзакции теста."""
+    """Задача открывает свою сессию; в тесте она работает в транзакции теста.
+
+    Шаги журнала идут служебным подключением (spec-4, 3.3), в общей транзакции они не видны,
+    поэтому заглушка. Удаление журнала проверяют test_committed_sessions.py с настоящими commit.
+    """
     from app.modules.analytics import tasks
 
     @contextmanager
@@ -41,6 +44,7 @@ def shared_task_session(db: Session, monkeypatch: pytest.MonkeyPatch) -> None:
         yield db
 
     monkeypatch.setattr(tasks, "SessionLocal", shared)
+    monkeypatch.setattr(tasks, "_purge_journal", lambda now: {"llm_calls": 0, "item_events": 0})
 
 
 def run_cleanup() -> dict[str, int]:
@@ -75,6 +79,7 @@ def test_task_is_registered_in_beat_daily() -> None:
     else:  # crontab: раз в сутки = один час, одна минута, каждый день
         assert len(schedule.hour) == 1 and len(schedule.minute) == 1
         assert len(schedule.day_of_week) == 7 and len(schedule.day_of_month) == 31
+    assert entries[0]["options"] == {"queue": "maintenance"}
 
 
 def test_links_expired_over_30_days_ago_are_deleted(world: World) -> None:
@@ -160,45 +165,6 @@ def test_queued_letters_keep_payload_even_when_old(world: World) -> None:
         run_cleanup()
         world.db.refresh(queued)
     assert queued.payload == {"subject": "s"}
-
-
-def add_llm_call(w: World, created: datetime) -> LlmCall:
-    row = LlmCall(
-        task=LlmTask.PARSE,
-        provider="stub",
-        model="stub",
-        outcome=LlmOutcome.OK,
-        created_at=created,
-    )
-    w.db.add(row)
-    w.db.flush()
-    return row
-
-
-def test_llm_calls_older_than_a_year_deleted_younger_kept(world: World) -> None:
-    with freeze_time(NOW):
-        old = add_llm_call(world, NOW - timedelta(days=366))
-        young = add_llm_call(world, NOW - timedelta(days=364))
-        old_id, young_id = old.id, young.id
-        run_cleanup()
-        world.db.expire_all()
-        left = set(world.db.scalars(select(LlmCall.id)))
-    assert old_id not in left
-    assert young_id in left
-
-
-def test_item_events_older_than_a_year_deleted_younger_kept(world: World) -> None:
-    with freeze_time(NOW):
-        item = world.item()
-        old = make_event(world.db, item, created_at=NOW - timedelta(days=366))
-        young = make_event(world.db, item, created_at=NOW - timedelta(days=364))
-        old_id, young_id = old.id, young.id
-        run_cleanup()
-        world.db.expire_all()
-        left = set(world.db.scalars(select(ItemEvent.id)))
-        assert world.db.get(Item, item.id) is not None
-    assert old_id not in left
-    assert young_id in left
 
 
 def archived_series(w: World, days_ago: int, **kw):

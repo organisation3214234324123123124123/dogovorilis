@@ -28,7 +28,11 @@ class PublicItem(BaseModel):
         examples=[["accept", "reschedule", "decline"]],
     )
     max_due_date: date | None = Field(
-        None, description="Позднейший допустимый новый срок: исходный + 60 дней (BR-6)"
+        None,
+        description=(
+            "Позднейший допустимый новый срок: исходный срок пункта (последний срок ведущего) "
+            "+ 60 дней (BR-6); null, если срока нет"
+        ),
     )
 
 

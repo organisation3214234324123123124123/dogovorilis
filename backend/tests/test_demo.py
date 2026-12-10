@@ -11,6 +11,7 @@ from app.demo import loader
 from app.demo.loader import main
 from app.models import AccessLink, Item, Person, User
 from app.modules.items.models import OPEN_STATUSES
+from tests.factories import use_strong_db_urls
 
 pytestmark = pytest.mark.fr("infra")
 
@@ -244,6 +245,7 @@ def test_if_empty_skips_outside_dev_even_with_flag(
     demo_flag("1")
     monkeypatch.setenv("APP_VERSION", "dev")
     monkeypatch.setenv("DEV_MODE", "0")
+    use_strong_db_urls(monkeypatch)
     monkeypatch.setenv("SECRET_KEY", "x" * 40)
     get_settings.cache_clear()
     loader.clear(demo_db)
@@ -260,6 +262,7 @@ def prod_mode(monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setenv("APP_VERSION", "dev")
     monkeypatch.setenv("DEV_MODE", "0")
+    use_strong_db_urls(monkeypatch)
     monkeypatch.setenv("SECRET_KEY", "x" * 40)
     get_settings.cache_clear()
     yield
@@ -293,6 +296,7 @@ def test_reset_and_clear_refused_outside_dev(
     users, persons, items = count(demo_db, User), count(demo_db, Person), count(demo_db, Item)
     assert items > 0
     monkeypatch.setenv("DEV_MODE", "0")
+    use_strong_db_urls(monkeypatch)
     get_settings.cache_clear()
     capsys.readouterr()
     assert main([command]) != 0

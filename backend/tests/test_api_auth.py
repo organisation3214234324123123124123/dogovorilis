@@ -9,6 +9,7 @@ from app.core.config import get_settings
 from app.core.security import create_access_token
 from app.models import User
 from tests.conftest import PASSWORD, login_as
+from tests.factories import use_strong_db_urls
 
 pytestmark = pytest.mark.fr("FR-01")
 
@@ -102,6 +103,7 @@ def test_login_session_cookie_is_secure_outside_dev(
     client: TestClient, world, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("DEV_MODE", "0")
+    use_strong_db_urls(monkeypatch)
     monkeypatch.setenv("SECRET_KEY", "x" * 40)
     get_settings.cache_clear()
     try:
@@ -117,6 +119,7 @@ def test_login_session_cookie_is_secure_with_dev_version_but_no_flag(
 ) -> None:
     monkeypatch.setenv("APP_VERSION", "dev")
     monkeypatch.setenv("DEV_MODE", "0")
+    use_strong_db_urls(monkeypatch)
     monkeypatch.setenv("SECRET_KEY", "x" * 40)
     get_settings.cache_clear()
     try:
@@ -228,6 +231,7 @@ def non_dev(monkeypatch: pytest.MonkeyPatch, settings_reset: None) -> Iterator[N
     # Боевой режим: DEV_MODE выключен, даже если APP_VERSION остался "dev" (образ без версии).
     monkeypatch.setenv("APP_VERSION", "dev")
     monkeypatch.setenv("DEV_MODE", "0")
+    use_strong_db_urls(monkeypatch)
     monkeypatch.setenv("SECRET_KEY", "x" * 40)
     get_settings.cache_clear()
     yield

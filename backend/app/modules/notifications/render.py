@@ -1,8 +1,9 @@
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from html import escape
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from app.core.config import get_settings
 from app.modules.confirm.tokens import new_token
@@ -16,7 +17,7 @@ SUBJECTS = {
     NotificationType.DUE_TOMORROW: "Завтра срок: {what}",
     NotificationType.HOST_RESPONSE: "{person_name} ответил(а) по пункту «{what}»",
     NotificationType.ITEM_CHANGED: "Изменился пункт: {what}",
-    NotificationType.ITEM_REASSIGNED: "Пункт передан другому: {what}",
+    NotificationType.ITEM_REASSIGNED: "Пункт больше не на вас: {what}",
     NotificationType.PASSWORD_RESET: "Сброс пароля в «Договорились»",
 }
 FIELD_LABELS = {
@@ -27,13 +28,15 @@ FIELD_LABELS = {
 }
 STATUS_LABELS = {"done": "Сделано", "accepted": "В работе", "pending": "Ждёт подтверждения"}
 EMPTY = "не указано"
+# Единственная строка тела SUMMARY пустой встречи (Б-1); её же берёт «Скопировать итог».
+NO_DECISIONS = "По итогам встречи решений не зафиксировано."
 LEADS = {
     NotificationType.SUMMARY: "Итоги встречи «{series_title}». Ведущий: {host_name}.",
     NotificationType.CONFIRM_REQUEST: "{host_name} просит подтвердить договорённость.",
     NotificationType.CONFIRM_REPEAT: "Вы ещё не подтвердили договорённости со встречи.",
     NotificationType.DUE_TOMORROW: "Завтра срок по договорённости.",
     NotificationType.ITEM_CHANGED: "Ведущий изменил пункт «{what}».",
-    NotificationType.ITEM_REASSIGNED: "Пункт передан другому исполнителю.",
+    NotificationType.ITEM_REASSIGNED: "Пункт больше не на вас.",
     NotificationType.PASSWORD_RESET: "Чтобы задать новый пароль, откройте ссылку.",
 }
 
@@ -59,6 +62,12 @@ def _subject(text: str) -> str:
 
 def _date(value: str | None) -> str:
     return date.fromisoformat(value).strftime("%d.%m.%Y") if value else "срока нет"
+
+
+def _meeting_day(payload: dict[str, Any]) -> str:
+    """Дата встречи по поясу серии (ДД.ММ.ГГГГ): в письме она та же, что у ведущего."""
+    start = datetime.fromisoformat(payload["meeting_start"])
+    return start.astimezone(ZoneInfo(payload.get("timezone") or "UTC")).strftime("%d.%m.%Y")
 
 
 def _change_value(field: str, value: str | None) -> str:
@@ -102,8 +111,21 @@ def _body(token_for: TokenFor, kind: NotificationType, payload: dict[str, Any]) 
         for field, change in (payload.get("changes") or {}).items():
             before, after = (_change_value(field, change[k]) for k in ("from", "to"))
             lines.append(f"{FIELD_LABELS.get(field, field)}: {before} → {after}")
+    elif kind == NotificationType.ITEM_REASSIGNED:
+        # Письмо без ссылки (Б-7). Старый payload, где только what, даёт одну строку пункта.
+        lines.append(f"Пункт: {_what(payload)}")
+        if payload.get("series_title") and payload.get("meeting_start"):
+            lines.append(f"Встреча: «{payload['series_title']}», {_meeting_day(payload)}")
+    elif kind == NotificationType.SUMMARY and payload.get("no_items"):
+        lines.append(NO_DECISIONS)
     else:
-        for item in payload.get("items") or [payload.get("item") or {"what": _what(payload)}]:
+        # Фиктивный пункт «пункт» не подставляется для SUMMARY: пустой итог помечен no_items (Б-1).
+        fallback = (
+            []
+            if kind == NotificationType.SUMMARY
+            else [payload.get("item") or {"what": _what(payload)}]
+        )
+        for item in payload.get("items") or fallback:
             lines.append(("→ " if item.get("mine") else "") + _item_line(item))
         if payload.get("link_id") and not payload.get("buttons"):
             lines.append(f"Открыть страницу: {_url(token_for, payload)}")

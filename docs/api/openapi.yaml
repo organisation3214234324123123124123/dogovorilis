@@ -1166,6 +1166,11 @@ components:
           format: uuid
           title: Id
           type: string
+        is_empty:
+          description: За встречу не зафиксировано ни одного решения (пунктов нет,
+            в том числе после удаления всех)
+          title: Is Empty
+          type: boolean
         items:
           items:
             $ref: '#/components/schemas/ItemRead'
@@ -1230,6 +1235,7 @@ components:
       - participants
       - agenda
       - items
+      - is_empty
       - open_gaps_count
       - events_version
       title: MeetingDetail
@@ -1672,7 +1678,8 @@ components:
           - format: date
             type: string
           - type: 'null'
-          description: 'Позднейший допустимый новый срок: исходный + 60 дней (BR-6)'
+          description: 'Позднейший допустимый новый срок: исходный срок пункта (последний
+            срок ведущего) + 60 дней (BR-6); null, если срока нет'
           title: Max Due Date
         status:
           $ref: '#/components/schemas/ItemStatus'
@@ -1905,6 +1912,12 @@ components:
       type: object
     SendRequest:
       properties:
+        confirm_empty:
+          default: false
+          description: Разослать встречу без решений (пустой итог). Без флага и без
+            пунктов - 422 EMPTY_MEETING
+          title: Confirm Empty
+          type: boolean
         confirm_open_gaps:
           default: false
           description: Разослать, хотя пробелы остались (OQ-03). Без флага и с пробелами
@@ -2319,25 +2332,22 @@ components:
           tokenUrl: /api/v1/auth/token
       type: oauth2
 info:
-  description: '
-
-    **Как попробовать** (локально `docker compose up`: демо-данные и вход через Authorize
-
-    включает `compose.override.yaml`, `DEV_MODE=1`):
-
-    `POST /api/v1/auth/login` или кнопка **Authorize** (username `host@example.com`,
-
-    password `demo1234`), затем `GET /api/v1/series`.
-
-
-    Ошибки приходят как `application/problem+json` с полем `code`.
-
-    Изменение пункта идёт с заголовком `If-Match: <version>`.
-
-    Живая панель работает по WebSocket `/api/v1/ws/meetings/{id}`, сообщения описаны
-    схемой `LiveEvent`.
-
-    '
+  description: "\n**Договорились** помогает ведущему встречи довести решения до срока:\
+    \ что, кто, к какому числу.\n\n**Вход:** `POST /api/v1/auth/login` -> Try it out\
+    \ -> Execute (тело уже заполнено:\n`host@example.com / demo1234`). После этого\
+    \ cookie работает для всех ручек.\nЛокально демо-данные и вход через Authorize\
+    \ включает `compose.override.yaml` (`DEV_MODE=1`).\n\n**Сценарий по шагам:**\n\
+    1. Серия и участники (`series`).\n2. Встреча и решения строкой (`meetings`, `items`).\n\
+    3. Закрытие встречи и пробелы: нет срока, нет исполнителя.\n4. «Согласовано на\
+    \ встрече».\n5. «Разослать»: письма уходят исполнителям.\n6. Письма и страница\
+    \ исполнителя по ссылке (`public-link`).\n7. Напоминание (перемотка времени) и\
+    \ статусы.\n8. Сверка на следующей встрече.\n\n**Как увидеть интеграции:**\n-\
+    \ нейросеть: `POST /demo/llm/check` и поле `llm` в `GET /health`;\n- почта: `GET\
+    \ /demo/mailbox`;\n- планировщик: `POST /demo/scheduler/fast-forward` и `worker_last_run_at`\
+    \ в `/health`;\n- живая панель: `GET /demo/meetings/{id}/live-events` (в бою это\
+    \ WebSocket\n  `/api/v1/ws/meetings/{id}`, схема `LiveEvent`).\n\nРаздел `demo`\
+    \ есть только на демо-стенде.\nОшибки приходят как `application/problem+json`\
+    \ с полем `code`.\nИзменение пункта идёт с заголовком `If-Match: <version>`.\n"
   title: Договорились API
   version: dev
 openapi: 3.1.0
@@ -2388,10 +2398,65 @@ paths:
             application/problem+json:
               schema: &id001
                 $ref: '#/components/schemas/Problem'
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
       security:
       - AdminToken: []
       summary: Выгрузка событий в CSV
+      tags:
+      - admin
+  /api/v1/admin/export/metrics.csv:
+    get:
+      description: 'Рассчитанные метрики PRD за период: одна строка на метрику и область
+        (весь продукт или серия). Доли - от 0 до 1, пустая ячейка - значения нет.
+        Метрика, у которой начало периода старше срока хранения данных, получает статус
+        retention_expired. Служебный доступ: заголовок `X-Admin-Token`; сессия ведущего
+        не подходит. <small>Требования: FR-51</small>'
+      operationId: export_metrics_api_v1_admin_export_metrics_csv_get
+      parameters:
+      - description: Первая дата периода, включительно (ГГГГ-ММ-ДД)
+        in: query
+        name: from
+        required: true
+        schema:
+          description: Первая дата периода, включительно (ГГГГ-ММ-ДД)
+          format: date
+          title: From
+          type: string
+      - description: Последняя дата периода, включительно (ГГГГ-ММ-ДД)
+        in: query
+        name: to
+        required: true
+        schema:
+          description: Последняя дата периода, включительно (ГГГГ-ММ-ДД)
+          format: date
+          title: To
+          type: string
+      responses:
+        '200':
+          content:
+            text/csv:
+              example: metric_id,scope,series_id,period_from,period_to,numerator,denominator,value,unit,pending,status
+          description: CSV-файл метрик
+          headers:
+            Content-Disposition:
+              description: attachment; filename="metrics_<from>_<to>.csv"
+              schema:
+                type: string
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+            application/problem+json: {}
+          description: Нет или неверный X-Admin-Token, либо ADMIN_TOKEN не задан
+        '422':
+          content:
+            application/problem+json:
+              schema: *id001
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
+      security:
+      - AdminToken: []
+      summary: Выгрузка продуктовых метрик в CSV
       tags:
       - admin
   /api/v1/admin/llm/prompts:
@@ -2449,7 +2514,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
       security:
       - AdminToken: []
       summary: Новая версия промпта
@@ -2494,7 +2559,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
       security:
       - AdminToken: []
       summary: Обезличить участника
@@ -2550,7 +2615,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
       security:
       - APIKeyCookie: []
       - OAuth2PasswordBearer: []
@@ -2586,7 +2651,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
         '429':
           content:
             application/json:
@@ -2651,7 +2716,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
       summary: Запросить сброс пароля
       tags:
       - auth
@@ -2679,7 +2744,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
       summary: Задать новый пароль по токену
       tags:
       - auth
@@ -2713,7 +2778,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
       summary: Регистрация ведущего
       tags:
       - auth
@@ -2754,7 +2819,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
         '429':
           content:
             application/json:
@@ -2838,7 +2903,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
       security:
       - APIKeyCookie: []
       - OAuth2PasswordBearer: []
@@ -2882,7 +2947,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
       security:
       - APIKeyCookie: []
       - OAuth2PasswordBearer: []
@@ -2954,7 +3019,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
       security:
       - APIKeyCookie: []
       - OAuth2PasswordBearer: []
@@ -3125,7 +3190,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
       security:
       - APIKeyCookie: []
       - OAuth2PasswordBearer: []
@@ -3184,7 +3249,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
       security:
       - APIKeyCookie: []
       - OAuth2PasswordBearer: []
@@ -3248,7 +3313,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
       security:
       - APIKeyCookie: []
       - OAuth2PasswordBearer: []
@@ -3293,7 +3358,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
       security:
       - APIKeyCookie: []
       - OAuth2PasswordBearer: []
@@ -3349,7 +3414,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
       security:
       - APIKeyCookie: []
       - OAuth2PasswordBearer: []
@@ -3406,7 +3471,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
       security:
       - APIKeyCookie: []
       - OAuth2PasswordBearer: []
@@ -3460,7 +3525,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
       security:
       - APIKeyCookie: []
       - OAuth2PasswordBearer: []
@@ -3521,7 +3586,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
         '429':
           content:
             application/json:
@@ -3574,7 +3639,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
       security:
       - APIKeyCookie: []
       - OAuth2PasswordBearer: []
@@ -3615,7 +3680,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
       security:
       - APIKeyCookie: []
       - OAuth2PasswordBearer: []
@@ -3675,7 +3740,8 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Остались пробелы, нужен confirm_open_gaps (GAPS_OPEN)
+          description: Остались пробелы, нужен confirm_open_gaps (GAPS_OPEN); встреча
+            без решений, нужен confirm_empty (EMPTY_MEETING)
       security:
       - APIKeyCookie: []
       - OAuth2PasswordBearer: []
@@ -3728,7 +3794,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
       security:
       - APIKeyCookie: []
       - OAuth2PasswordBearer: []
@@ -3800,7 +3866,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
         '429':
           content:
             application/json:
@@ -3873,7 +3939,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
         '429':
           content:
             application/json:
@@ -3955,7 +4021,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
         '429':
           content:
             application/json:
@@ -4028,7 +4094,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
         '429':
           content:
             application/json:
@@ -4107,7 +4173,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
         '429':
           content:
             application/json:
@@ -4153,7 +4219,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
       security:
       - APIKeyCookie: []
       - OAuth2PasswordBearer: []
@@ -4187,7 +4253,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
       security:
       - APIKeyCookie: []
       - OAuth2PasswordBearer: []
@@ -4231,7 +4297,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
       security:
       - APIKeyCookie: []
       - OAuth2PasswordBearer: []
@@ -4287,7 +4353,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
       security:
       - APIKeyCookie: []
       - OAuth2PasswordBearer: []
@@ -4340,7 +4406,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
       security:
       - APIKeyCookie: []
       - OAuth2PasswordBearer: []
@@ -4435,7 +4501,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
       security:
       - APIKeyCookie: []
       - OAuth2PasswordBearer: []
@@ -4482,7 +4548,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
       security:
       - APIKeyCookie: []
       - OAuth2PasswordBearer: []
@@ -4539,7 +4605,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
       security:
       - APIKeyCookie: []
       - OAuth2PasswordBearer: []
@@ -4586,7 +4652,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
       security:
       - APIKeyCookie: []
       - OAuth2PasswordBearer: []
@@ -4644,7 +4710,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
       security:
       - APIKeyCookie: []
       - OAuth2PasswordBearer: []
@@ -4699,7 +4765,7 @@ paths:
           content:
             application/problem+json:
               schema: *id001
-          description: Неверные данные; причина в поле code
+          description: Неверные данные; причина в поле code (например GAPS_OPEN, EMPTY_MEETING)
       security:
       - APIKeyCookie: []
       - OAuth2PasswordBearer: []

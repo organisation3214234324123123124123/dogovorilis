@@ -99,17 +99,21 @@ def test_new_gap_allowed_after_resolve(w: World) -> None:
 
 
 def test_item_events_cannot_be_updated(w: World) -> None:
+    # Роль приложения не имеет UPDATE на журнал (SQLSTATE 42501); append-only триггер
+    # проверяет владелец в test_db_roles.py.
     event = make_event(w.db, w.item())
-    with pytest.raises(DBAPIError, match="append-only"):
+    with pytest.raises(DBAPIError, match="permission denied") as info:
         w.db.execute(
             text("UPDATE item_events SET action = 'done' WHERE id = :id"), {"id": event.id}
         )
+    assert info.value.orig.sqlstate == "42501"
 
 
 def test_item_events_direct_delete_is_refused(w: World) -> None:
     event = make_event(w.db, w.item())
-    with pytest.raises(DBAPIError, match="append-only"):
+    with pytest.raises(DBAPIError, match="permission denied") as info:
         w.db.execute(text("DELETE FROM item_events WHERE id = :id"), {"id": event.id})
+    assert info.value.orig.sqlstate == "42501"
 
 
 def test_deleting_item_cascades_its_events(w: World) -> None:

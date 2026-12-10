@@ -133,6 +133,8 @@ def summary(
         for i in [*mine, *(i for i in items if i not in mine)]
     ]
     payload: dict[str, Any] = {**_head(meeting, series, host), "items": rows}
+    if not rows:
+        payload["no_items"] = True
     if link_id and mine:
         payload["link_id"] = str(link_id)
         payload["buttons"] = [
@@ -176,6 +178,19 @@ def due_tomorrow(db: Session, item: Item, link_id: uuid.UUID) -> dict[str, Any]:
         "item": entry(item, None),
         "link_id": str(link_id),
         "buttons": buttons(REMINDER_ACTIONS, NotificationType.DUE_TOMORROW, item.id),
+    }
+
+
+def item_reassigned(db: Session, item: Item) -> dict[str, Any]:
+    """Письмо прежнему исполнителю (FR-43): что за пункт и с какой встречи он снят. Без ссылки,
+    кнопок и имени нового исполнителя.
+    """
+    meeting, series, _host = _context(db, item.meeting_id)
+    return {
+        "what": item.what or item.raw_text,
+        "series_title": series.title,
+        "timezone": series.timezone,
+        "meeting_start": meeting.planned_start.isoformat(),
     }
 
 

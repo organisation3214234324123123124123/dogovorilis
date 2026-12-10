@@ -23,6 +23,24 @@ from app.models import (
 from app.modules.gaps.models import GapType
 from app.modules.items.models import ActorType, ItemAction
 
+# URL с паролем не короче 16 символов: нужен тестам, которые переключают настройки в боевой
+# режим (DEV_MODE=0). Проверка паролей при этом проходит, а подключения по этому URL не делается.
+STRONG_DATABASE_URL = (
+    "postgresql+psycopg://leaderhelp_app:Qv7rT2mNx9Lp4sWdKj8e@localhost:5432/leaderhelp_test"
+)
+
+
+def use_strong_db_urls(monkeypatch: Any) -> None:
+    """Все три URL БД с надёжным паролем для тестов в боевом режиме (см. STRONG_DATABASE_URL).
+
+    Пароли ролей APP_DB_PASSWORD и CLEANUP_DB_PASSWORD очищаются: в conftest они слабые,
+    а боевой режим их отклоняет. Пустое значение означает «пароль роли не менять».
+    """
+    for name in ("DATABASE_URL", "MIGRATION_DATABASE_URL", "CLEANUP_DATABASE_URL"):
+        monkeypatch.setenv(name, STRONG_DATABASE_URL)
+    for name in ("APP_DB_PASSWORD", "CLEANUP_DB_PASSWORD"):
+        monkeypatch.setenv(name, "")
+
 
 def _uid() -> str:
     return uuid.uuid4().hex[:10]
@@ -127,6 +145,9 @@ def events_named(db: Session, name: str, **filters: Any) -> list[AnalyticsEvent]
 
 def make_item(db: Session, meeting: Meeting, **kw: Any) -> Item:
     kw.setdefault("raw_text", "do it")
+    # Разосланный пункт со сроком получает исходный срок, как при рассылке (BR-6).
+    if kw.get("sent_at") and kw.get("due_date") and "host_due_date" not in kw:
+        kw["host_due_date"] = kw["due_date"]
     item = Item(meeting_id=meeting.id, series_id=meeting.series_id, **kw)
     db.add(item)
     db.flush()

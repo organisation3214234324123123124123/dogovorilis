@@ -1,10 +1,18 @@
 import pytest
 
 from app.core.config import Settings
+from tests.factories import use_strong_db_urls
 
 pytestmark = pytest.mark.fr("infra")
 
 LONG_KEY = "k" * 32
+
+
+@pytest.fixture(autouse=True)
+def strong_db_urls(monkeypatch: pytest.MonkeyPatch) -> None:
+    # В боевом режиме Settings проверяет пароли во всех URL; по умолчанию в окружении тестов
+    # стоят пароли ролей для локальной базы, которые проверка не пропускает.
+    use_strong_db_urls(monkeypatch)
 
 
 def test_default_is_not_dev() -> None:

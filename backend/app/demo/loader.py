@@ -238,8 +238,13 @@ def _load_items(db: Session, rows: list[dict], refs: Refs) -> int:
         sent = meeting.summary_sent_at
         if status != ItemStatus.DRAFT and sent is not None:
             item.sent_at = sent
+            # Срок при рассылке фиксируется как исходный (BR-6), как в миграции 0015 и фабрике.
+            item.host_due_date = item.due_date
             first = ItemStatus.ACCEPTED if item.accepted_in_meeting else ItemStatus.PENDING
-            events.append(_event(item, ItemAction.SENT, sent, status_from="draft", status_to=first))
+            # Формат боевого журнала (items/service.py::_journal): version и status, как у SENT.
+            events.append(
+                _event(item, ItemAction.SENT, sent, version=item.version or 1, status=first.value)
+            )
             if item.accepted_in_meeting:
                 item.accepted_at = sent
             elif status in (ItemStatus.ACCEPTED, ItemStatus.DONE):
@@ -340,7 +345,7 @@ def load(db: Session, data: dict) -> dict[str, int]:
 
 def clear(db: Session) -> None:
     for table in reversed(Base.metadata.sorted_tables):
-        # Прямой DELETE в item_events запрещён (BR-19), строки удаляются каскадом с items.
+        # У роли приложения нет права DELETE на item_events (BR-19), строки уходят каскадом с items.
         if table.name not in KEEP_ON_CLEAR and table.name != "item_events":
             db.execute(delete(table))
 

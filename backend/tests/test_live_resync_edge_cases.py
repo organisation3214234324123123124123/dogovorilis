@@ -138,7 +138,6 @@ def _lock_waiters() -> int:
 
 def _drop_user(user_id: uuid.UUID) -> None:
     with SessionLocal(bind=get_engine()) as s:
-        s.execute(text("SET LOCAL app.retention_cleanup = 'on'"))
         s.execute(
             text(
                 "DELETE FROM notifications WHERE meeting_id IN (SELECT m.id FROM meetings m "

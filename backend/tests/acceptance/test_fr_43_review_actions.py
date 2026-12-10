@@ -100,7 +100,7 @@ def test_done_from_disputed_is_invalid_transition(authed: TestClient, world: Wor
     assert resp.json()["code"] == "INVALID_TRANSITION"
 
 
-@pytest.mark.parametrize("status", OPEN)
+@pytest.mark.parametrize("status", OPEN_OR_DISPUTED)
 def test_reschedule_sets_due_and_counts(
     authed: TestClient, world: World, status: ItemStatus
 ) -> None:
