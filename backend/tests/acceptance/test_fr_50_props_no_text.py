@@ -111,7 +111,7 @@ def test_reminder_sent_has_no_text_in_props(host, sc: Scenario) -> None:
 
     send(host, sc.world)
     send_due(sc.world.db, TUESDAY + timedelta(minutes=5))
-    send_due(sc.world.db, datetime(2030, 1, 24, 6, 0, tzinfo=UTC))
+    send_due(sc.world.db, datetime(2030, 1, 24, 7, 0, tzinfo=UTC))
     assert mails(sc.world.db, "DUE_TOMORROW", item_id=sc.pending.id)
     (event,) = events(sc.world.db, "reminder_sent", item_id=sc.pending.id)
     assert_props_are_plain(event.props, personal_strings(sc))
