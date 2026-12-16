@@ -9,8 +9,7 @@ from sqlalchemy import event
 from sqlalchemy.orm import Session, SessionTransaction
 
 from app.core.errors import Unauthorized
-from app.core.security import decode_access_token, token_expiry
-from app.modules.auth.models import User
+from app.core.security import session_user, token_expiry
 from app.modules.live import bus, repository
 from app.modules.live.models import MeetingEvent
 from app.modules.series import service as series_service
@@ -20,8 +19,7 @@ OUTBOX = "live_outbox"
 
 
 def authorize(db: Session, token: str | None, meeting_id: uuid.UUID) -> int:
-    user_id = decode_access_token(token) if token else None
-    user = db.get(User, user_id) if user_id else None
+    user = session_user(db, token)
     exp = token_expiry(token) if token else None
     if user is None or exp is None:
         raise Unauthorized("Нужно войти")

@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.errors import Unauthorized, problem_for_422
+from app.modules.auth import repository as auth_repository
 from app.modules.auth.models import User
 
 password_hash = PasswordHash.recommended()
@@ -31,8 +32,8 @@ def verify_password(password: str, hashed: str) -> bool:
 
 
 def create_access_token(user_id: uuid.UUID, ttl: int = SESSION_TTL_SECONDS) -> str:
-    now = int(time.time())
-    claims = {"sub": str(user_id), "iat": now, "exp": now + ttl}
+    now = time.time()  # iat дробный: вход сразу после сброса пароля должен быть позже сброса
+    claims = {"sub": str(user_id), "iat": now, "exp": int(now) + ttl}
     return jwt.encode(claims, get_settings().secret_key, algorithm=ALGORITHM)
 
 
@@ -56,6 +57,18 @@ def token_expiry(token: str) -> int | None:
         return None
 
 
+def session_user(db: Session, token: str | None) -> User | None:
+    """Ведущий по токену сессии. Токен, выданный до последней смены пароля, не принимается."""
+    user_id = decode_access_token(token) if token else None
+    user = db.get(User, user_id) if user_id else None
+    if user is None:
+        return None
+    changed = auth_repository.password_changed_at(db, user.id)
+    # подпись уже проверена выше, здесь нужно только время выдачи
+    issued = jwt.decode(token, options={"verify_signature": False}).get("iat", 0)
+    return None if changed is not None and issued < changed.timestamp() else user
+
+
 # Cookie - для SPA (FR-01); Bearer - для кнопки Authorize в Swagger, только при DEV_MODE.
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/token", auto_error=False)
 cookie_scheme = APIKeyCookie(name=SESSION_COOKIE, auto_error=False)
@@ -67,8 +80,7 @@ def get_current_user(
     db: Annotated[Session | None, Depends(get_db, scope="function")] = None,
 ) -> User:
     token = cookie or (bearer if get_settings().is_dev else None)
-    user_id = decode_access_token(token) if token else None
-    user = db.get(User, user_id) if user_id and db is not None else None
+    user = session_user(db, token) if db is not None else None
     if user is None:
         raise Unauthorized("Нужно войти")
     return user
