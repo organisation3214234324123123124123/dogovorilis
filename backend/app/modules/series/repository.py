@@ -155,6 +155,13 @@ def get_organization(db: Session, owner_id: uuid.UUID, name: str) -> Organizatio
     return db.scalar(stmt)
 
 
+def get_own_organization(db: Session, owner_id: uuid.UUID) -> Organization | None:
+    stmt = select(Organization).where(
+        Organization.owner_user_id == owner_id, Organization.is_own.is_(True)
+    )
+    return db.scalar(stmt)
+
+
 def get_organization_by_id(db: Session, organization_id: uuid.UUID) -> Organization:
     return db.get_one(Organization, organization_id)
 

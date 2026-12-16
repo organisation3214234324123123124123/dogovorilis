@@ -4,7 +4,7 @@
 import base64
 import logging
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -173,3 +173,26 @@ def test_no_token_reaches_logs(host, sc: Scenario, mailbox: Mailbox, caplog) -> 
         page(host, token)
     app_log = "\n".join(r.getMessage() for r in caplog.records if r.name != "httpx")
     assert not any(token in app_log for token in tokens)
+
+
+@pytest.mark.parametrize(
+    ("due", "sent_at", "subject", "lead"),
+    [
+        # отложено лимитом BR-11: письмо уходит в день срока
+        (date(2030, 1, 25), datetime(2030, 1, 25, 7, 0, tzinfo=UTC), "Сегодня срок:", "Сегодня"),
+        # срок в понедельник: напоминание уходит в пятницу, это не "завтра"
+        (date(2030, 1, 28), REMINDER_AT + timedelta(days=1), "Срок 28.01.2030:", "28.01.2030"),
+    ],
+)
+def test_reminder_names_the_real_due_day(
+    host, sc: Scenario, mailbox: Mailbox, due: date, sent_at: datetime, subject: str, lead: str
+) -> None:
+    sc.pending.due_date = due
+    sc.world.db.flush()
+    send(host, sc.world)
+    mailbox.run(TUESDAY)
+    mailbox.run(sent_at)
+    reminder = mailbox.to(sc.ivan)[-1]
+    assert reminder["subject"].startswith(subject), reminder["subject"]
+    assert lead in reminder["text"].splitlines()[0]
+    assert "Завтра" not in reminder["subject"] + reminder["text"]

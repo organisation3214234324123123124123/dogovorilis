@@ -22,6 +22,7 @@ from app.modules.confirm.schemas import (
 from app.modules.confirm.tokens import new_token, token_hash
 from app.modules.items import service as items_service
 from app.modules.items.models import Item, ItemStatus
+from app.modules.series.models import SeriesStatus
 
 RESCHEDULE_LIMIT = timedelta(days=60)
 LINK_MIN_TTL = timedelta(days=14)
@@ -59,7 +60,7 @@ def _active_link(db: Session, token: str) -> AccessLink:
     return link
 
 
-def _public_item(item: Item) -> PublicItem:
+def _public_item(item: Item, *, archived: bool) -> PublicItem:
     return PublicItem(
         id=item.id,
         what=item.what or item.raw_text,
@@ -67,7 +68,7 @@ def _public_item(item: Item) -> PublicItem:
         done_criteria=item.done_criteria,
         status=item.status,
         accepted_in_meeting=item.accepted_in_meeting,
-        allowed_actions=_ACTIONS.get(item.status, []),
+        allowed_actions=[] if archived else _ACTIONS.get(item.status, []),
         max_due_date=item.due_date + RESCHEDULE_LIMIT if item.due_date else None,
     )
 
@@ -85,7 +86,11 @@ def _page(
         preselected_action=preselected_action,
         today=items_service.today_in(series.timezone),
         csrf_token=csrf_token(token),
-        items=[_public_item(i) for i in repository.person_items(db, meeting.id, person.id)],
+        items=[
+            # архивная серия только на чтение: кнопки дали бы 409 (FR-09)
+            _public_item(i, archived=series.status == SeriesStatus.ARCHIVED)
+            for i in repository.person_items(db, meeting.id, person.id)
+        ],
     )
 
 

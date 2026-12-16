@@ -13,8 +13,8 @@
 Для запуска требуется Docker с Docker Compose v2 (например, [Docker Desktop](https://www.docker.com/products/docker-desktop/)); демон Docker должен быть запущен.
 
 ```bash
-git clone https://github.com/organisation3214234324123123124123/dogovor.git
-cd dogovor
+git clone https://github.com/organisation3214234324123123124123/dogovorilis.git
+cd dogovorilis
 docker compose up
 ```
 
@@ -57,6 +57,7 @@ docker compose -f compose.yaml up -d
 | `backend/app/core/` | Конфигурация, подключение к БД, обработка ошибок, журнал запросов, аутентификация |
 | `backend/migrations/` | Миграции Alembic |
 | `backend/tests/` | Тесты pytest: приёмочные по требованиям и модульные |
+| `frontend/` | Веб-интерфейс: React, TypeScript, Vite (запуск описан в `frontend/README.md`) |
 | `db/` | DDL-схема базы данных (`schema.sql`) |
 | `docs/` | Архитектура и контракт API (`docs/api/openapi.yaml`) |
 | `compose.yaml`, `backend/Dockerfile`, `.env.example` | Конфигурация Docker и пример переменных окружения |

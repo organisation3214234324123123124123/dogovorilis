@@ -153,6 +153,8 @@ def test_archived_link_page_stays_readable(client: TestClient, world: World, lin
     resp = client.get(f"{API}/p/{TOKEN}")
     assert resp.status_code == 200
     assert str(item.id) in [i["id"] for i in resp.json()["items"]]
+    # действия в архиве всё равно вернут 409, поэтому кнопок нет
+    assert [i["allowed_actions"] for i in resp.json()["items"]] == [[]]
 
 
 def test_archive_during_live_meeting_rejected(authed: TestClient, world: World) -> None:

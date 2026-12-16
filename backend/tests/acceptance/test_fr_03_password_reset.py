@@ -240,3 +240,33 @@ def test_payload_of_reset_mail_is_kept_when_send_failed_temporarily(
     db.refresh(mail)
     assert mail.status == "queued"
     assert TOKEN_RE.findall(str(mail.payload))
+
+
+ME = "/api/v1/auth/me"
+
+
+def test_reset_ends_sessions_opened_before_it(client: TestClient, world, db: Session) -> None:
+    from app.core.errors import Unauthorized
+    from app.modules.live import service as live_service
+
+    assert login(client, world.user.email, PASSWORD).status_code == 200
+    old = client.cookies["session"]
+    assert client.get(ME).status_code == 200
+    assert confirm(client, request_token(client, db, world.user)).status_code == 204
+
+    client.cookies.clear()
+    client.cookies.set("session", old)
+    assert client.get(ME).status_code == 401
+    with pytest.raises(Unauthorized):
+        live_service.authorize(db, old, world.meeting.id)
+
+    # вход с новым паролем сразу после сброса (в ту же секунду) работает
+    client.cookies.clear()
+    assert login(client, world.user.email, NEW_PASSWORD).status_code == 200
+    assert client.get(ME).status_code == 200
+
+
+def test_reset_request_alone_keeps_the_session(client: TestClient, world, db: Session) -> None:
+    assert login(client, world.user.email, PASSWORD).status_code == 200
+    request_token(client, db, world.user)
+    assert client.get(ME).status_code == 200

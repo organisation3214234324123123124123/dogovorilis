@@ -1,0 +1,168 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  color: #222;
+  background: white;
+  font:
+    14px/1.57 Inter,
+    Arial,
+    sans-serif;
+}
+button,
+input,
+textarea {
+  font: inherit;
+}
+button {
+  cursor: pointer;
+}
+a {
+  color: #1677ff;
+}
+a:focus-visible,
+button:focus-visible {
+  outline: 2px solid #1677ff;
+  outline-offset: 3px;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+h1,
+h2,
+h3 {
+  font-weight: 500;
+}
+h1,
+h2 {
+  font-size: 22px;
+  line-height: 30px;
+}
+h3 {
+  font-size: 16px;
+  line-height: 24px;
+}
+main,
+section,
+article,
+.ant-card,
+.ant-form-item {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ant-card .ant-card-head {
+  min-height: 46px;
+  padding: 4px 16px 0;
+  border: 0;
+}
+.ant-card .ant-card-head-title {
+  white-space: normal;
+  font-weight: 500;
+}
+.ant-card .ant-card-body {
+  padding: 16px;
+}
+.ant-form .ant-form-item {
+  margin-bottom: 16px;
+}
+.ant-form .ant-form-item-label {
+  padding-bottom: 6px;
+}
+.ant-tag {
+  margin-inline-end: 0;
+}
+.ant-tag.ant-tag-success {
+  color: #237804;
+}
+.ant-tag.ant-tag-error {
+  color: #b31920;
+}
+.ant-tag.ant-tag-warning {
+  color: #874d00;
+}
+.ant-tag.ant-tag-processing {
+  color: #0958b7;
+}
+.ant-checkbox-wrapper-disabled span:last-child {
+  color: #595959;
+}
+.ant-modal-body {
+  overflow-wrap: anywhere;
+}
+.ant-btn {
+  flex-shrink: 0;
+}
+.ant-btn.ant-btn-link {
+  padding-inline: 0;
+}
+.ant-btn.ant-btn-primary {
+  box-shadow: 0 2px 0 #0000000a;
+}
+.ant-card .ant-typography,
+.ant-typography {
+  overflow-wrap: anywhere;
+}
+.ant-picker,
+.ant-select,
+.ant-input-number {
+  max-width: 100%;
+}
+.centered {
+  width: min(540px, 100%);
+  margin: 20px auto;
+}
+.stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  align-content: start;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.muted {
+  color: #595959;
+  font-size: 12px;
+  line-height: 18px;
+}
+.storageError {
+  display: none;
+}
+body[data-storage-error] .storageError {
+  display: block;
+  padding: 12px;
+  background: #fffbe6;
+}
+.panel {
+  border: 1px solid #d9d9d9;
+  border-radius: 8px;
+  padding: 16px;
+}
+@media (max-width: 600px) {
+  .panel,
+  .ant-card .ant-card-body {
+    padding: 12px;
+  }
+  .ant-card .ant-card-head {
+    padding-inline: 12px;
+  }
+  .ant-space-item {
+    min-width: 0;
+  }
+  .ant-btn:not(.ant-btn-icon-only) {
+    max-width: 100%;
+    height: auto;
+    min-height: 36px;
+    white-space: normal;
+  }
+  .ant-form .ant-form-item-label {
+    padding-bottom: 4px;
+  }
+}

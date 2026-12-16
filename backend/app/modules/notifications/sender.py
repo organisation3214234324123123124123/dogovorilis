@@ -154,6 +154,10 @@ def _prepare(db: Session, mail: Notification, now: datetime) -> bool:
             mail.payload = content.confirm_request(db, item, link_id)
         elif mail.type == NotificationType.DUE_TOMORROW:
             mail.payload = content.due_tomorrow(db, item, link_id)
+    if mail.type == NotificationType.DUE_TOMORROW and item is not None and item.due_date:
+        series = db.get(Series, item.series_id)
+        today = now.astimezone(ZoneInfo(series.timezone)).date()
+        mail.payload = {**(mail.payload or {}), "days_left": (item.due_date - today).days}
     return True
 
 

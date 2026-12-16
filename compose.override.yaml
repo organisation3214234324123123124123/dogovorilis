@@ -7,6 +7,7 @@ services:
     environment:
       DEV_MODE: "1"
       DEMO_DATA: "1"
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:5173}
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
       DEMO_MAILBOX_URL: http://mailpit:8025
@@ -19,10 +20,12 @@ services:
   worker:
     environment:
       DEV_MODE: "1"
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:5173}
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
   beat:
     environment:
       DEV_MODE: "1"
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:5173}
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
