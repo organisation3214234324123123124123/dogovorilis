@@ -48,4 +48,4 @@ def enrich_item(self, item_id: str) -> bool:
             )
     except Exception:
         logger.warning("Не удалось завершить фоновый разбор пункта")
-        raise self.retry(countdown=2 ** self.request.retries) from None
+        raise self.retry(countdown=2**self.request.retries) from None

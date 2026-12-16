@@ -1,5 +1,6 @@
-import pytest
 import uuid
+
+import pytest
 from sqlalchemy import func, select
 
 from app.core.config import get_settings
@@ -30,7 +31,8 @@ def test_production_without_confirmation_uses_stub_and_health(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     from app.modules.health import heartbeat
-    from app.modules.items import service as items_service, tasks
+    from app.modules.items import service as items_service
+    from app.modules.items import tasks
     from tests.conftest import login_as
 
     production_llm(monkeypatch, None)

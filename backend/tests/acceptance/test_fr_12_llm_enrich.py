@@ -1,32 +1,33 @@
 import logging
 import uuid
+from collections.abc import Iterator
 from contextlib import nullcontext
 from datetime import date
-from typing import Iterator
 
 import pytest
 from sqlalchemy import delete, func, select
 
 from app.core.db import SessionLocal, get_engine
+from app.models import User
 from app.modules.analytics.models import AnalyticsEvent
 from app.modules.gaps.models import Gap, GapType
-from app.modules.items import service as items_service, tasks as items_tasks
+from app.modules.items import service as items_service
+from app.modules.items import tasks as items_tasks
 from app.modules.items.models import Item, ItemAction, ItemEvent, ItemStatus
 from app.modules.items.schemas import ItemCreate
 from app.modules.live.models import MeetingEvent
-from app.modules.notifications.models import Notification, NotificationType
 from app.modules.llm.client import LLMRateLimited
 from app.modules.llm.models import LlmCall, LlmOutcome
+from app.modules.notifications.models import Notification, NotificationType
 from app.modules.series.models import MeetingStatus, SeriesStatus
-from app.models import User
 from tests.factories import (
     World,
     add_member,
     events_named,
     make_item,
     make_meeting,
-    make_participant,
     make_organization,
+    make_participant,
     make_series,
     make_user,
 )
@@ -86,7 +87,13 @@ def test_api_returns_rule_result_without_waiting_for_llm(
     )
     assert response.status_code == 201
     assert queued == [(response.json()["id"],)]
-    events = list(world.db.scalars(select(MeetingEvent.event).where(MeetingEvent.item_id == uuid.UUID(response.json()["id"]))))
+    events = list(
+        world.db.scalars(
+            select(MeetingEvent.event).where(
+                MeetingEvent.item_id == uuid.UUID(response.json()["id"])
+            )
+        )
+    )
     assert {"item.created", "item.updated", "gaps.updated"} <= set(events)
     assert world.db.scalar(select(func.count()).select_from(LlmCall)) == 0
 
@@ -152,7 +159,9 @@ def test_stub_skips_llm_and_call_log(world: World, monkeypatch: pytest.MonkeyPat
     assert item.what is None
 
 
-def test_sent_meeting_does_not_queue_or_enrich(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_sent_meeting_does_not_queue_or_enrich(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     world.meeting.status = MeetingStatus.SENT
     queued: list[tuple] = []
     monkeypatch.setattr(items_tasks.enrich_item, "delay", lambda *args: queued.append(args))
@@ -163,7 +172,9 @@ def test_sent_meeting_does_not_queue_or_enrich(world: World, monkeypatch: pytest
     assert result.status == ItemStatus.PENDING
     assert queued == []
     assert world.db.get(Item, result.id) is not None
-    assert world.db.query(Notification).filter_by(type=NotificationType.CONFIRM_REQUEST).count() == 0
+    assert (
+        world.db.query(Notification).filter_by(type=NotificationType.CONFIRM_REQUEST).count() == 0
+    )
 
 
 def test_apply_fills_only_empty_and_non_manual_fields(world: World) -> None:
@@ -179,7 +190,7 @@ def test_apply_fills_only_empty_and_non_manual_fields(world: World) -> None:
         LlmOutcome.OK,
         what="Подготовить отчёт",
         due_text="к пятнице",
-        due_date=date(2026, 12, 4),
+        due_date=date(2099, 12, 4),
         done_criteria="Отчёт лежит в общей папке",
     )
     items_service.apply_llm_result(world.db, item.id, parsed)
@@ -200,7 +211,7 @@ def test_manual_edit_and_clear_while_llm_runs_are_kept(world: World) -> None:
     parsed = llm_service.ParseResult(
         LlmOutcome.OK,
         what="Подготовить отчёт",
-        due_date=date(2026, 12, 4),
+        due_date=date(2099, 12, 4),
         due_text="к пятнице",
     )
     item.due_date = date(2026, 11, 30)
@@ -223,7 +234,7 @@ def test_accepted_item_keeps_all_agreed_fields(
 
     item = world.item(
         what="Согласованное действие",
-        due_date=date(2026, 12, 4),
+        due_date=date(2099, 12, 4),
         due_text="к пятнице",
         done_criteria="согласованный результат",
         accepted_in_meeting=True,
@@ -241,7 +252,7 @@ def test_accepted_item_keeps_all_agreed_fields(
     world.db.refresh(item)
     assert (item.what, item.due_date, item.due_text, item.done_criteria) == (
         "Согласованное действие",
-        date(2026, 12, 4),
+        date(2099, 12, 4),
         "к пятнице",
         "согласованный результат",
     )
@@ -305,23 +316,23 @@ def test_changed_result_updates_journal_gaps_and_panel(world: World) -> None:
 
     add_member(world.db, world.series, world.person)
     make_participant(world.db, world.meeting, world.person)
-    item = world.item(
-        what="Подготовить отчёт", due_date=None, assignee_person_id=world.person.id
-    )
+    item = world.item(what="Подготовить отчёт", due_date=None, assignee_person_id=world.person.id)
     recalc(world.db, item, date(2026, 11, 22), "Host")
     blocked_before = items_service.to_reads(world.db, [item], world.series.timezone)[0]
     gap = world.db.scalar(select(Gap).where(Gap.item_id == item.id, Gap.type == GapType.NO_DUE))
     parsed = llm_service.ParseResult(
         LlmOutcome.OK,
         what="Подготовить отчёт",
-        due_date=date(2026, 12, 4),
+        due_date=date(2099, 12, 4),
         done_criteria="Отчёт в общей папке",
     )
     items_service.apply_llm_result(world.db, item.id, parsed)
     world.db.commit()
     world.db.refresh(item)
     event = world.db.scalar(
-        select(ItemEvent).where(ItemEvent.item_id == item.id, ItemEvent.action == ItemAction.UPDATED)
+        select(ItemEvent).where(
+            ItemEvent.item_id == item.id, ItemEvent.action == ItemAction.UPDATED
+        )
     )
     frames = list(world.db.scalars(select(MeetingEvent).where(MeetingEvent.item_id == item.id)))
     assert item.version == 2
@@ -357,9 +368,12 @@ def test_item_added_after_send_keeps_rule_fields_and_confirmation_mail(
     assert response.json()["what"] is not None
     assert response.json()["due_date"] is not None
     assert queued == []
-    assert world.db.query(Notification).filter_by(
-        item_id=item_id, type=NotificationType.CONFIRM_REQUEST
-    ).count() == 1
+    assert (
+        world.db.query(Notification)
+        .filter_by(item_id=item_id, type=NotificationType.CONFIRM_REQUEST)
+        .count()
+        == 1
+    )
 
 
 @pytest.fixture
@@ -376,7 +390,7 @@ def analytics_event_count(migrated_db: None) -> Iterator[int]:
 def committed_item(migrated_db: None, analytics_event_count: int) -> Iterator[str]:
     with SessionLocal(bind=get_engine()) as db:
         user = make_user(db)
-        organization = make_organization(db, user, is_own=True)
+        make_organization(db, user, is_own=True)
         series = make_series(db, user)
         meeting = make_meeting(db, series, status=MeetingStatus.LIVE)
         item = make_item(db, meeting, raw_text="СекретноеУникальноеСлово подготовить отчёт")
@@ -401,7 +415,6 @@ def committed_item(migrated_db: None, analytics_event_count: int) -> Iterator[st
 def test_committed_task_retry_does_not_call_llm_or_write_again(
     committed_item: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    from app.modules.llm import service as llm_service
 
     client = FakeLLM(
         reply(
@@ -426,9 +439,13 @@ def test_committed_task_retry_does_not_call_llm_or_write_again(
             )
             call_count = db.scalar(select(func.count()).select_from(LlmCall))
             item_events = list(db.scalars(select(ItemEvent).where(ItemEvent.item_id == item.id)))
-            frame_rows = list(db.scalars(select(MeetingEvent).where(MeetingEvent.item_id == item.id)))
+            frame_rows = list(
+                db.scalars(select(MeetingEvent).where(MeetingEvent.item_id == item.id))
+            )
             frame_count = db.scalar(
-                select(func.count()).select_from(MeetingEvent).where(MeetingEvent.item_id == item.id)
+                select(func.count())
+                .select_from(MeetingEvent)
+                .where(MeetingEvent.item_id == item.id)
             )
         cache.values.clear()
         second = items_tasks.enrich_item.apply(args=[committed_item]).get()
@@ -443,10 +460,18 @@ def test_committed_task_retry_does_not_call_llm_or_write_again(
         item = db.get(Item, uuid.UUID(committed_item))
         assert item.llm_enrichment_done is True
         assert item.version == version
-        assert db.scalar(
-            select(func.count()).select_from(ItemEvent).where(ItemEvent.item_id == item.id)
-        ) == event_count
+        assert (
+            db.scalar(
+                select(func.count()).select_from(ItemEvent).where(ItemEvent.item_id == item.id)
+            )
+            == event_count
+        )
         assert db.scalar(select(func.count()).select_from(LlmCall)) == call_count
-        assert db.scalar(
-            select(func.count()).select_from(MeetingEvent).where(MeetingEvent.item_id == item.id)
-        ) == frame_count
+        assert (
+            db.scalar(
+                select(func.count())
+                .select_from(MeetingEvent)
+                .where(MeetingEvent.item_id == item.id)
+            )
+            == frame_count
+        )

@@ -54,16 +54,16 @@ from app.modules.items.schemas import (
     ReassignAction,
     RescheduleAction,
 )
+from app.modules.live import service as live_service
 from app.modules.llm import service as llm_service
 from app.modules.llm.client import StubLLMClient, get_llm_client
 from app.modules.llm.models import LlmOutcome
-from app.modules.live import service as live_service
 from app.modules.notifications import content
 from app.modules.notifications import service as notifications_service
 from app.modules.notifications.models import NotificationType
 from app.modules.notifications.service import CHANGED_FIELDS
-from app.modules.series import service as series_service
 from app.modules.series import repository as series_repository
+from app.modules.series import service as series_service
 from app.modules.series.models import (
     LOAD_WARNING_THRESHOLD_DEFAULT,
     Meeting,
