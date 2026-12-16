@@ -1,0 +1,249 @@
+import axios from 'axios'
+import type {
+  AuthUser,
+  ItemDraft,
+  Meeting,
+  MeetingItem,
+  Member,
+  Series,
+  SeriesDraft,
+  ResponseAction,
+} from '../types/models'
+
+const baseURL = import.meta.env.VITE_API_URL?.trim()
+export const apiConfigured = Boolean(baseURL)
+export const apiClient = axios.create({ baseURL, withCredentials: true, timeout: 15000 })
+
+export function getApiError(error: unknown): string {
+  if (axios.isAxiosError(error)) {
+    if (!error.response) return 'Нет связи с сервером. Проверьте подключение и повторите.'
+    const problem = error.response.data
+    if (typeof problem.detail === 'string') return problem.detail
+    if (problem.errors?.[0]?.message) return problem.errors[0].message
+    if (error.response.status === 401) return 'Проверьте e-mail и пароль или войдите заново.'
+    if ([409, 412].includes(error.response.status))
+      return 'Данные уже изменены. Обновите страницу и проверьте результат.'
+    return 'Не удалось выполнить запрос. Повторите попытку.'
+  }
+  return error instanceof Error ? error.message : 'Не удалось сохранить изменения.'
+}
+
+type UserDto = { id: string; full_name: string; email: string }
+function user(dto: UserDto): AuthUser {
+  return { id: dto.id, name: dto.full_name, email: dto.email }
+}
+export async function login(email: string, password: string) {
+  return user((await apiClient.post<UserDto>('/auth/login', { email, password })).data)
+}
+export async function currentUser() {
+  return user((await apiClient.get<UserDto>('/auth/me')).data)
+}
+
+type SeriesDto = {
+  id: string
+  title: string
+  timezone: string
+  planned_duration_min: number
+  status: string
+  open_items_count: number
+  active_meeting_id?: string
+  last_meeting_at?: string
+  members?: {
+    person_id: string
+    full_name: string
+    email?: string
+    organization: { name: string; is_own: boolean }
+  }[]
+}
+function fromSeries(s: SeriesDto, email: string): Series {
+  return {
+    id: s.id,
+    title: s.title,
+    timezone: s.timezone,
+    durationMinutes: s.planned_duration_min,
+    archived: s.status === 'archived',
+    openCount: s.open_items_count,
+    activeMeetingId: s.active_meeting_id,
+    lastMeetingAt: s.last_meeting_at,
+    members: (s.members ?? []).map((person) => ({
+      id: person.person_id,
+      name: person.full_name,
+      email: person.email ?? '',
+      organization: person.organization.name,
+      role: person.email === email ? 'Ведущий' : person.organization.is_own ? 'Участник' : 'Внешний участник',
+    })),
+  }
+}
+
+export async function listSeries() {
+  const lists = await Promise.all(
+    ['active', 'archived'].map((status) => apiClient.get<SeriesDto[]>('/series', { params: { status } })),
+  )
+  return lists.flatMap((list) => list.data.map((s) => fromSeries(s, '')))
+}
+export async function getSeries(id: string, email: string) {
+  return fromSeries((await apiClient.get<SeriesDto>('/series/' + id)).data, email)
+}
+export async function writeSeries(draft: SeriesDraft, id?: string) {
+  const body = { title: draft.title, timezone: draft.timezone, planned_duration_min: draft.durationMinutes }
+  return (
+    id
+      ? await apiClient.patch<SeriesDto>('/series/' + id, body)
+      : await apiClient.post<SeriesDto>('/series', body)
+  ).data.id
+}
+export async function syncMembers(id: string, members: Member[], original: Member[], email: string) {
+  const existing = (await getSeries(id, email)).members
+  const path = '/series/' + id + '/members'
+  for (const member of members) {
+    if (existing.some((p) => p.email.toLowerCase() === member.email.toLowerCase())) continue
+    await apiClient.post(path, {
+      email: member.email,
+      full_name: member.name,
+      organization_name: member.organization || 'Наша команда',
+    })
+  }
+  for (const member of existing) {
+    if (member.role === 'Ведущий' || !original.some((p) => p.id === member.id)) continue
+    if (members.some((p) => p.id === member.id || p.email === member.email)) continue
+    await apiClient.delete(path + '/' + member.id)
+  }
+}
+
+type ItemDto = {
+  id: string
+  what?: string
+  raw_text: string
+  assignee?: { person_id: string }
+  status: MeetingItem['status']
+  due_date?: string
+  due_text?: string
+  done_criteria?: string
+  accepted_in_meeting: boolean
+  version: number
+  gaps: MeetingItem['gaps']
+  accept_blocked_reason?: string
+  allowed_actions?: ResponseAction[]
+  max_due_date?: string
+}
+export function fromItem(dto: ItemDto): MeetingItem {
+  return {
+    id: dto.id,
+    text: dto.what || dto.raw_text,
+    assigneeId: dto.assignee?.person_id,
+    dueDate: dto.due_date,
+    dueText: dto.due_text,
+    doneCriteria: dto.done_criteria,
+    status: dto.status,
+    consentedInMeeting: dto.accepted_in_meeting,
+    version: dto.version,
+    gaps: dto.gaps ?? [],
+    acceptBlocked: dto.accept_blocked_reason,
+    allowedActions: dto.allowed_actions,
+    maxDueDate: dto.max_due_date,
+  }
+}
+
+type MeetingDto = {
+  id: string
+  series_id: string
+  series_title: string
+  status: Meeting['status']
+  started_at?: string
+  planned_start: string
+  planned_end: string
+  items?: ItemDto[]
+}
+function fromMeeting(dto: MeetingDto): Meeting {
+  return {
+    id: dto.id,
+    seriesId: dto.series_id,
+    title: dto.series_title,
+    status: dto.status,
+    startedAt: dto.started_at || dto.planned_start,
+    plannedEnd: dto.planned_end,
+    items: (dto.items ?? []).map(fromItem),
+  }
+}
+export async function listMeetings(series: Series) {
+  const list = await apiClient.get<MeetingDto[]>('/series/' + series.id + '/meetings')
+  return list.data.map((dto) => fromMeeting({ ...dto, series_title: series.title }))
+}
+export async function startRemoteMeeting(seriesId: string) {
+  const response = await apiClient.post<{ meeting: MeetingDto }>('/series/' + seriesId + '/meetings', {})
+  return fromMeeting(response.data.meeting)
+}
+export async function getMeeting(id: string) {
+  return fromMeeting((await apiClient.get<MeetingDto>('/meetings/' + id)).data)
+}
+export async function closeMeeting(id: string) {
+  return fromMeeting((await apiClient.post<MeetingDto>('/meetings/' + id + '/closure')).data)
+}
+
+export const versionHeader = (version: number) => ({ headers: { 'If-Match': String(version) } })
+
+export async function writeItem(
+  meetingId: string,
+  draft: ItemDraft,
+  onSaved: (item: MeetingItem) => void,
+  previous?: MeetingItem,
+) {
+  // Создание и уточнение — отдельные запросы. Сохраняем версию после каждого шага для повтора.
+  let item = previous
+  if (!item) {
+    const created = await apiClient.post<ItemDto>('/meetings/' + meetingId + '/items', {
+      raw_text: draft.text,
+    })
+    item = fromItem(created.data)
+    onSaved(item)
+  }
+  const path = '/items/' + item.id
+  const changes = {
+    what: item.text === draft.text ? undefined : draft.text,
+    assignee_person_id: draft.assigneeId ?? null,
+    due_date: draft.dueDate || null,
+    due_text: draft.dueText || null,
+    done_criteria: draft.doneCriteria || null,
+  }
+  const updated = await apiClient.patch<ItemDto>(path, changes, versionHeader(item.version))
+  item = fromItem(updated.data)
+  onSaved(item)
+  if (draft.consentedInMeeting !== item.consentedInMeeting) {
+    const result = await apiClient.post<ItemDto>(
+      path + '/accept-in-meeting',
+      { value: draft.consentedInMeeting },
+      versionHeader(item.version),
+    )
+    onSaved(fromItem(result.data))
+  }
+}
+
+export type PublicPageDto = {
+  csrf_token: string
+  host_name: string
+  items: ItemDto[]
+  recipient_name: string
+  series_title: string
+  meeting_date: string
+  today: string
+}
+export async function openPublicPage(token: string, params: URLSearchParams) {
+  const { data } = await apiClient.get<PublicPageDto>('/p/' + encodeURIComponent(token), {
+    params: { n: params.get('n'), action: params.get('action') },
+  })
+  return data
+}
+export async function respond(
+  token: string,
+  itemId: string,
+  action: ResponseAction,
+  csrf: string,
+  dueDate?: string,
+  comment?: string,
+) {
+  const body =
+    action === 'reschedule' ? { due_date: dueDate, comment } : action === 'decline' ? { comment } : undefined
+  const path = '/p/' + encodeURIComponent(token) + '/items/' + itemId + '/' + action
+  const result = await apiClient.post<PublicPageDto>(path, body, { headers: { 'X-CSRF-Token': csrf } })
+  return result.data
+}

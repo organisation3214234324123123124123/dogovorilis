@@ -57,6 +57,7 @@ docker compose -f compose.yaml up -d
 | `backend/app/core/` | Конфигурация, подключение к БД, обработка ошибок, журнал запросов, аутентификация |
 | `backend/migrations/` | Миграции Alembic |
 | `backend/tests/` | Тесты pytest: приёмочные по требованиям и модульные |
+| `frontend/` | Веб-интерфейс: React, TypeScript, Vite (запуск описан в `frontend/README.md`) |
 | `db/` | DDL-схема базы данных (`schema.sql`) |
 | `docs/` | Архитектура и контракт API (`docs/api/openapi.yaml`) |
 | `compose.yaml`, `backend/Dockerfile`, `.env.example` | Конфигурация Docker и пример переменных окружения |

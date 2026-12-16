@@ -1,0 +1,38 @@
+.header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 12px;
+  min-height: 36px;
+  border: 1px solid #d9d9d9;
+  border-radius: 2px;
+}
+.brand {
+  font-weight: 500;
+  color: #222;
+  text-decoration: none;
+}
+.brand:hover {
+  color: #1677ff;
+}
+.user {
+  margin-left: auto;
+  color: #595959;
+  font-size: 12px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.demo {
+  color: #595959;
+  font-size: 12px;
+}
+@media (max-width: 560px) {
+  .user {
+    font-size: 0;
+  }
+  .header {
+    gap: 6px;
+    padding-inline: 8px;
+  }
+}

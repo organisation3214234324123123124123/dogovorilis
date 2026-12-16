@@ -1,0 +1,42 @@
+.page {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+.card {
+  width: min(500px, 100%);
+  min-width: 0;
+  min-height: 560px;
+  border: 1px solid #d9d9d9;
+  border-radius: 8px;
+  padding: 16px;
+}
+.subtitle {
+  margin: 12px 0;
+  color: #595959;
+}
+.alert {
+  margin-bottom: 14px;
+}
+.passwordLinks {
+  display: flex;
+  gap: 4px 18px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: -8px 0 10px;
+}
+.card > button {
+  margin: 8px 0;
+}
+.card > p:last-child {
+  margin-top: 8px;
+}
+@media (max-width: 520px) {
+  .page {
+    padding: 12px;
+  }
+  .card {
+    min-height: 0;
+  }
+}
