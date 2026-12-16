@@ -55,6 +55,7 @@ export default function App() {
       <Suspense fallback={<Spin fullscreen />}>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/reset-password" element={<LoginPage />} />
           <Route path="/p/:token" element={<PublicTaskPage />} />
           <Route element={<WorkspaceRoute />}>
             <Route path="/series" element={<SeriesPage />} />

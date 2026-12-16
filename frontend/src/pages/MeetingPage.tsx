@@ -127,6 +127,15 @@ export default function MeetingPage() {
         } catch (reason) {
           if (saved) {
             setEditingId(saved.id)
+            // Пункт уже создан: показываем распознанное сервером, иначе повтор сотрёт пустые поля.
+            if (!editing)
+              fill({
+                ...saved,
+                assigneeId: draft.assigneeId ?? saved.assigneeId,
+                dueDate: draft.dueDate ?? saved.dueDate,
+                doneCriteria: draft.doneCriteria || saved.doneCriteria,
+                consentedInMeeting: draft.consentedInMeeting,
+              })
             setError('Пункт создан. Уточните оставшиеся поля и повторите сохранение. ' + getApiError(reason))
             return
           }

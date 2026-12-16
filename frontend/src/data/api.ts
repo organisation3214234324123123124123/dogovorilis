@@ -182,6 +182,24 @@ export async function closeMeeting(id: string) {
 
 export const versionHeader = (version: number) => ({ headers: { 'If-Match': String(version) } })
 
+// Отправляем только то, что ведущий изменил сам. Сервер помечает переданные поля как ручные
+// и больше не дополняет их, а null стирает исполнителя и срок, распознанные в тексте.
+function itemChanges(draft: ItemDraft, item: MeetingItem, created: boolean) {
+  const changes: Record<string, string | null> = {}
+  function put(field: string, next?: string, current?: string) {
+    // У нового пункта пустое поле формы значит «не заполнено», а не «очистить».
+    if (created && !next) return
+    if ((next || null) !== (current || null)) changes[field] = next || null
+  }
+  if (!created) put('what', draft.text, item.text)
+  put('assignee_person_id', draft.assigneeId, item.assigneeId)
+  put('due_date', draft.dueDate, item.dueDate)
+  put('done_criteria', draft.doneCriteria, item.doneCriteria)
+  // Срок словами относится к прежней дате и теряет смысл, когда выбрана другая.
+  if (changes.due_date && item.dueText) changes.due_text = null
+  return changes
+}
+
 export async function writeItem(
   meetingId: string,
   draft: ItemDraft,
@@ -198,16 +216,12 @@ export async function writeItem(
     onSaved(item)
   }
   const path = '/items/' + item.id
-  const changes = {
-    what: item.text === draft.text ? undefined : draft.text,
-    assignee_person_id: draft.assigneeId ?? null,
-    due_date: draft.dueDate || null,
-    due_text: draft.dueText || null,
-    done_criteria: draft.doneCriteria || null,
+  const changes = itemChanges(draft, item, !previous)
+  if (Object.keys(changes).length) {
+    const updated = await apiClient.patch<ItemDto>(path, changes, versionHeader(item.version))
+    item = fromItem(updated.data)
+    onSaved(item)
   }
-  const updated = await apiClient.patch<ItemDto>(path, changes, versionHeader(item.version))
-  item = fromItem(updated.data)
-  onSaved(item)
   if (draft.consentedInMeeting !== item.consentedInMeeting) {
     const result = await apiClient.post<ItemDto>(
       path + '/accept-in-meeting',

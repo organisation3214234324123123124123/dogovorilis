@@ -23,10 +23,10 @@ export default function LoginPage() {
   const [show, setShow] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
-  const [info, setInfo] = useState('')
   const dispatch = useAppDispatch()
   const navigate = useNavigate()
   const location = useLocation()
+  const [info, setInfo] = useState<string>(location.state?.info || '')
 
   function changeMode(next: Mode, note = '') {
     setMode(next)
@@ -53,8 +53,9 @@ export default function LoginPage() {
       }
       if (mode === 'reset') {
         await apiClient.post('/auth/password-reset/confirm', { token, new_password: values.password })
-        navigate('/login', { replace: true })
-        changeMode('login', 'Пароль изменён. Войдите с новым паролем.')
+        const note = 'Пароль изменён. Войдите с новым паролем.'
+        changeMode('login', note)
+        navigate('/login', { replace: true, state: { info: note } })
         return
       }
       if (mode === 'register') {
