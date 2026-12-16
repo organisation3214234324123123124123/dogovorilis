@@ -280,7 +280,9 @@ def test_reschedule_by_new_assignee_cancels_repeat(
     reassign(authed, world, item, new)
     token = link_for_new(world, new)
     body = {"due_date": "2026-11-27"}
-    assert link_act(authed, token, item, "reschedule", body).status_code == 200
+    # время фиксировано: по настоящим часам этот срок однажды оказывается в прошлом
+    with frozen(authed, world.user, THURSDAY):
+        assert link_act(authed, token, item, "reschedule", body).status_code == 200
     send_due(world.db, utc(16))
     assert repeat_of(world, new).status == NotificationStatus.CANCELLED
 
