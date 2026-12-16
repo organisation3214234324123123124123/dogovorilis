@@ -1,5 +1,5 @@
-from datetime import date
 import uuid
+from datetime import date
 
 import pytest
 from fastapi.testclient import TestClient
@@ -188,7 +188,12 @@ def test_activate_is_repeatable_and_unknown_id_is_404(client: TestClient, db) ->
     repeated = client.post(path, headers=H)
     assert repeated.status_code == 200
     assert repeated.json()["is_active"] is True
-    assert client.post(ACTIVATE_URL.format("00000000-0000-0000-0000-000000000000"), headers=H).status_code == 404
+    assert (
+        client.post(
+            ACTIVATE_URL.format("00000000-0000-0000-0000-000000000000"), headers=H
+        ).status_code
+        == 404
+    )
 
 
 def test_activate_requires_admin_token(client: TestClient, db) -> None:
@@ -196,9 +201,7 @@ def test_activate_requires_admin_token(client: TestClient, db) -> None:
     assert client.post(ACTIVATE_URL.format(created["id"])).status_code == 401
 
 
-def test_activate_old_version_rolls_back_prompt_and_keeps_calls(
-    client: TestClient, db
-) -> None:
+def test_activate_old_version_rolls_back_prompt_and_keeps_calls(client: TestClient, db) -> None:
     from app.modules.llm import service
     from app.modules.llm.models import LlmCall
     from tests.llm_fakes import FakeLLM, reply
@@ -215,7 +218,10 @@ def test_activate_old_version_rolls_back_prompt_and_keeps_calls(
         persons=[],
     )
     newer_id = uuid.UUID(newer["id"])
-    assert db.scalar(select(func.count()).select_from(LlmCall).where(LlmCall.prompt_id == newer_id)) == 1
+    assert (
+        db.scalar(select(func.count()).select_from(LlmCall).where(LlmCall.prompt_id == newer_id))
+        == 1
+    )
     assert client.post(ACTIVATE_URL.format(old.id), headers=H).status_code == 200
     service.parse_text(
         db,
@@ -225,9 +231,14 @@ def test_activate_old_version_rolls_back_prompt_and_keeps_calls(
         today=date(2026, 10, 15),
         persons=[],
     )
-    assert db.scalar(select(func.count()).select_from(LlmCall).where(LlmCall.prompt_id == old.id)) == 1
+    assert (
+        db.scalar(select(func.count()).select_from(LlmCall).where(LlmCall.prompt_id == old.id)) == 1
+    )
     assert db.get(LlmPrompt, newer["id"]) is not None
-    assert db.scalar(select(func.count()).select_from(LlmCall).where(LlmCall.prompt_id == newer_id)) == 1
+    assert (
+        db.scalar(select(func.count()).select_from(LlmCall).where(LlmCall.prompt_id == newer_id))
+        == 1
+    )
 
 
 def test_get_filters_task_and_includes_created_by(client: TestClient, db) -> None:
@@ -269,8 +280,7 @@ def test_concurrent_prompt_activation_leaves_one_active() -> None:
             failures.append(exc)
 
     threads = [
-        threading.Thread(target=activate, args=(prompt_id,))
-        for prompt_id in (first_id, second_id)
+        threading.Thread(target=activate, args=(prompt_id,)) for prompt_id in (first_id, second_id)
     ]
     try:
         for thread in threads:
@@ -282,9 +292,7 @@ def test_concurrent_prompt_activation_leaves_one_active() -> None:
         with Session(engine) as db:
             active = list(
                 db.scalars(
-                    select(LlmPrompt).where(
-                        LlmPrompt.task == LlmTask.PARSE, LlmPrompt.is_active
-                    )
+                    select(LlmPrompt).where(LlmPrompt.task == LlmTask.PARSE, LlmPrompt.is_active)
                 )
             )
             assert len(active) == 1
@@ -293,9 +301,7 @@ def test_concurrent_prompt_activation_leaves_one_active() -> None:
         with Session(engine) as db:
             db.execute(delete(LlmPrompt).where(LlmPrompt.id.in_([first_id, second_id])))
             db.execute(
-                update(LlmPrompt)
-                .values(is_active=False)
-                .where(LlmPrompt.task == LlmTask.PARSE)
+                update(LlmPrompt).values(is_active=False).where(LlmPrompt.task == LlmTask.PARSE)
             )
             db.execute(update(LlmPrompt).where(LlmPrompt.id == original_id).values(is_active=True))
             db.commit()

@@ -20,9 +20,7 @@ def get_prompt(db: Session, prompt_id: uuid.UUID) -> LlmPrompt | None:
 
 
 def activate_prompt(db: Session, prompt: LlmPrompt) -> LlmPrompt:
-    db.execute(
-        update(LlmPrompt).where(LlmPrompt.task == prompt.task).values(is_active=False)
-    )
+    db.execute(update(LlmPrompt).where(LlmPrompt.task == prompt.task).values(is_active=False))
     prompt.is_active = True
     db.flush()
     return prompt
