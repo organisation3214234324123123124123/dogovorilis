@@ -13,8 +13,8 @@
 Для запуска требуется Docker с Docker Compose v2 (например, [Docker Desktop](https://www.docker.com/products/docker-desktop/)); демон Docker должен быть запущен.
 
 ```bash
-git clone https://github.com/organisation3214234324123123124123/dogovor.git
-cd dogovor
+git clone https://github.com/organisation3214234324123123124123/dogovorilis.git
+cd dogovorilis
 docker compose up
 ```
 

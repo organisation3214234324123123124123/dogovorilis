@@ -4,7 +4,7 @@
 
 ## Запуск в репозитории бэкенда
 
-Из корня dogovorilis запустите Docker Desktop и выполните `docker compose up -d --build`. Затем перейдите в `frontend` и выполните команды ниже. Локальный API по умолчанию доступен на http://localhost:8000/api/v1. Используйте http://localhost:5173 и демо-вход host@example.com / demo1234. Для ссылок в локальной почте укажите PUBLIC_BASE_URL=http://localhost:5173 в корневом .env до запуска Compose. Для автономного режима задайте пустое VITE_API_URL= в frontend/.env.development.local.
+Из корня dogovorilis запустите Docker Desktop и выполните `docker compose up -d --build`. Затем перейдите в `frontend` и выполните команды ниже. Локальный API по умолчанию доступен на http://localhost:8000/api/v1. Используйте http://localhost:5173 и демо-вход host@example.com / demo1234. Ссылки в локальной почте ведут на этот адрес: его задаёт compose.override.yaml. Для автономного режима задайте пустое VITE_API_URL= в frontend/.env.development.local.
 
 ## Запуск
 
@@ -15,7 +15,7 @@ npm ci
 npm run dev
 ```
 
-Откройте адрес, который напечатает Vite. По умолчанию это http://localhost:5173. Для проверки типов есть `npm run typecheck`, для production-сборки — `npm run build`, для просмотра сборки — `npm run preview`. При размещении на сервере направляйте запросы к маршрутам приложения на `index.html`.
+Откройте адрес, который напечатает Vite. По умолчанию это http://localhost:5173. Для проверки типов есть `npm run typecheck`, для production-сборки — `npm run build` (нужна переменная `VITE_API_URL`, без неё сборка остановится), для просмотра сборки — `npm run preview`. При размещении на сервере направляйте запросы к маршрутам приложения на `index.html`.
 
 ## Демонстрация
 

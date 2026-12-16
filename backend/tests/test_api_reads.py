@@ -78,6 +78,25 @@ def test_members_of_other_organization(authed: TestClient, w: World) -> None:
     assert members["Partner Person"]["organization"]["is_own"] is False
 
 
+def test_default_organization_name_means_own_side(authed: TestClient, w: World) -> None:
+    # даже если уже есть чужая организация с таким именем
+    make_organization(w.db, w.user, name="Моя команда", is_own=False)
+    resp = authed.post(
+        f"/api/v1/series/{w.series.id}/members",
+        json={
+            "email": "colleague@example.com",
+            "full_name": "Colleague",
+            "organization_name": "Моя команда",
+        },
+    )
+    assert resp.status_code == 201
+    assert resp.json()["organization"] == {
+        "id": str(w.org.id),
+        "name": w.org.name,
+        "is_own": True,
+    }
+
+
 def test_series_meetings(authed: TestClient, w: World) -> None:
     second = make_meeting(w.db, w.series, planned_start=w.meeting.planned_start + timedelta(days=7))
     resp = authed.get(f"/api/v1/series/{w.series.id}/meetings")

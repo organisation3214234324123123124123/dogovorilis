@@ -212,7 +212,12 @@ def _upsert_member(
     if person is not None:
         org = repository.get_organization_by_id(db, person.organization_id)
     else:
-        org = repository.get_organization(db, user.id, body.organization_name)
+        org = None
+        # имя по умолчанию означает свою сторону, даже если она называется иначе
+        if body.organization_name.lower() == OWN_ORGANIZATION_NAME.lower():
+            org = repository.get_own_organization(db, user.id)
+        if org is None:
+            org = repository.get_organization(db, user.id, body.organization_name)
         if org is None:
             org = repository.add(
                 db, Organization(owner_user_id=user.id, name=body.organization_name)

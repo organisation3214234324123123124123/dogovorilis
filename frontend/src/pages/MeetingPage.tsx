@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Alert,
   Button,
@@ -18,7 +18,7 @@ import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-r
 import PageFrame from '../components/PageFrame'
 import { useAppDispatch, useAppSelector } from '../hooks/redux'
 import { putItem, putMeeting, removeItem } from '../redux/workspaceSlice'
-import { apiClient, apiConfigured, closeMeeting, getApiError, versionHeader, writeItem } from '../data/api'
+import { apiClient, apiConfigured, closeMeeting, getApiError, getMeeting, versionHeader, watchMeeting, writeItem } from '../data/api'
 import { formatDate, getItemStatus } from '../utils/format'
 import type { ItemDraft, MeetingItem } from '../types/models'
 import styles from './MeetingPage.module.css'
@@ -56,6 +56,32 @@ export default function MeetingPage() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const editing = meeting?.items.find((i) => i.id === editingId)
+  // Версия пункта, с которой начали правку: чужое изменение даст конфликт, а не затрётся формой.
+  const base = useRef<MeetingItem | undefined>(editing)
+  const loads = useRef(0)
+
+  useEffect(() => {
+    if (!apiConfigured) return
+    let active = true
+    let timer: number | undefined
+    const stop = watchMeeting(meetingId, () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(async () => {
+        const load = ++loads.current
+        try {
+          const fresh = await getMeeting(meetingId)
+          if (active && load === loads.current) dispatch(putMeeting(fresh))
+        } catch {
+          /* Следующее событие или переподключение повторит загрузку. */
+        }
+      }, 300)
+    })
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+      stop()
+    }
+  }, [meetingId, dispatch])
 
   function fill(item: MeetingItem) {
     form.setFieldsValue({
@@ -83,6 +109,7 @@ export default function MeetingPage() {
     : Date.parse(meeting.startedAt) + series.durationMinutes * 60000
 
   function reset() {
+    base.current = undefined
     form.setFieldsValue({
       text: '',
       dueDate: undefined,
@@ -122,11 +149,12 @@ export default function MeetingPage() {
               dispatch(putItem({ meetingId, item }))
               saved = item
             },
-            editing,
+            base.current ?? editing,
           )
         } catch (reason) {
           if (saved) {
             setEditingId(saved.id)
+            base.current = saved
             // Пункт уже создан: показываем распознанное сервером, иначе повтор сотрёт пустые поля.
             if (!editing)
               fill({
@@ -158,6 +186,11 @@ export default function MeetingPage() {
       toast.success(editing ? 'Решение изменено' : 'Решение добавлено')
     } catch (reason) {
       setError(getApiError(reason))
+      // Пункт изменили в другом месте: показываем свежие значения, чтобы повтор не затёр их.
+      if (editing && base.current && editing.version !== base.current.version) {
+        base.current = editing
+        fill(editing)
+      }
     } finally {
       setBusy(false)
     }
@@ -184,7 +217,11 @@ export default function MeetingPage() {
       if (apiConfigured && meeting.status === 'live') dispatch(putMeeting(await closeMeeting(meetingId)))
       navigate(path + '/review')
     } catch (reason) {
-      setError(getApiError(reason))
+      // Встречу мог уже закрыть таймер на сервере.
+      const fresh = apiConfigured ? await getMeeting(meetingId).catch(() => undefined) : undefined
+      if (fresh) dispatch(putMeeting(fresh))
+      if (fresh?.status === 'closing') navigate(path + '/review')
+      else setError(getApiError(reason))
     } finally {
       setBusy(false)
     }
@@ -321,6 +358,7 @@ export default function MeetingPage() {
                       disabled={busy || dirty}
                       onClick={() => {
                         setEditingId(item.id)
+                        base.current = item
                         fill(item)
                         window.scrollTo(0, 0)
                       }}

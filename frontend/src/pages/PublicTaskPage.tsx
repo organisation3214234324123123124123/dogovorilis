@@ -18,7 +18,7 @@ import styles from './PublicTaskPage.module.css'
 
 const results: Record<ResponseAction, string> = {
   accept: 'Поручение принято',
-  reschedule: 'Новый срок предложен',
+  reschedule: 'Срок перенесён',
   decline: 'Ведущий увидит ваш отказ',
   done: 'Выполнение отмечено',
 }
@@ -50,7 +50,17 @@ export default function PublicTaskPage() {
     setRemote(undefined)
     openPublicPage(token, params)
       .then((response) => {
-        if (current) setRemote(response)
+        if (!current) return
+        setRemote(response)
+        // Кнопка из письма открывает форму нужного пункта. Ответ всё равно подтверждает человек.
+        const id = params.get('item')
+        const action = response.preselected_action
+        if (
+          id &&
+          (action === 'reschedule' || action === 'decline') &&
+          response.items.find((item) => item.id === id)?.allowed_actions?.includes(action)
+        )
+          setForm({ id, action })
       })
       .catch((reason) => {
         if (current && ![404, 410].includes(reason.response?.status)) setError(getApiError(reason))
@@ -68,6 +78,9 @@ export default function PublicTaskPage() {
     : demoItem?.assigneeId && (!meeting?.recipientIds || meeting.recipientIds.includes(demoItem.assigneeId))
       ? [demoItem]
       : undefined
+  // Пункт, по которому нажали кнопку в письме, показываем первым.
+  const target = params.get('item')
+  tasks?.sort((a, b) => Number(b.id === target) - Number(a.id === target))
   const host = remote?.host_name ?? series?.members.find((m) => m.role === 'Ведущий')?.name
   const today = remote?.today ?? dayjs().format('YYYY-MM-DD')
 

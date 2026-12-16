@@ -53,9 +53,12 @@ function SeriesEditor({ series }: { series?: Series }) {
   const navigate = useNavigate()
   const user = useAppSelector((state) => state.auth.user)!
   const meetings = useAppSelector((state) => state.workspace.meetings)
-  const [members, setMembers] = useState<Member[]>(
-    series?.members ?? (apiConfigured ? [] : [{ ...user, role: 'Ведущий' }]),
-  )
+  const [members, setMembers] = useState<Member[]>(() => {
+    // Сервер сам не добавляет ведущего в состав, а без этого ему нельзя назначить задачу.
+    const list = series?.members ?? []
+    const hasHost = list.some((m) => m.email.toLowerCase() === user.email.toLowerCase())
+    return hasHost || series?.archived ? list : [{ ...user, role: 'Ведущий' }, ...list]
+  })
   const [email, setEmail] = useState('')
   const [name, setName] = useState('')
   const [organization, setOrganization] = useState('')

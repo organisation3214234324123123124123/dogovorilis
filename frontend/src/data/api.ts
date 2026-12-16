@@ -70,7 +70,7 @@ function fromSeries(s: SeriesDto, email: string): Series {
       name: person.full_name,
       email: person.email ?? '',
       organization: person.organization.name,
-      role: person.email === email ? 'Ведущий' : person.organization.is_own ? 'Участник' : 'Внешний участник',
+      role: email && person.email?.toLowerCase() === email.toLowerCase() ? 'Ведущий' : person.organization.is_own ? 'Участник' : 'Внешний участник',
     })),
   }
 }
@@ -92,6 +92,9 @@ export async function writeSeries(draft: SeriesDraft, id?: string) {
       : await apiClient.post<SeriesDto>('/series', body)
   ).data.id
 }
+// Так бэкенд называет свою организацию ведущего; другое название сделало бы коллег внешними.
+const OWN_ORGANIZATION = 'Моя команда'
+
 export async function syncMembers(id: string, members: Member[], original: Member[], email: string) {
   const existing = (await getSeries(id, email)).members
   const path = '/series/' + id + '/members'
@@ -100,7 +103,7 @@ export async function syncMembers(id: string, members: Member[], original: Membe
     await apiClient.post(path, {
       email: member.email,
       full_name: member.name,
-      organization_name: member.organization || 'Наша команда',
+      organization_name: member.organization || OWN_ORGANIZATION,
     })
   }
   for (const member of existing) {
@@ -180,6 +183,59 @@ export async function closeMeeting(id: string) {
   return fromMeeting((await apiClient.post<MeetingDto>('/meetings/' + id + '/closure')).data)
 }
 
+// Изменения встречи приходят по WebSocket. Любое событие просто перечитывает встречу.
+export function watchMeeting(id: string, onChange: () => void) {
+  let socket: WebSocket | undefined
+  let retry: number | undefined
+  let stopped = false
+  function connect() {
+    const url = new URL(baseURL + '/ws/meetings/' + id, window.location.href)
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+    socket = new WebSocket(url)
+    socket.onopen = onChange
+    socket.onmessage = onChange
+    socket.onclose = (event) => {
+      // 44xx: нет сессии или доступа, повторять бесполезно.
+      if (!stopped && (event.code < 4400 || event.code >= 4500)) retry = window.setTimeout(connect, 3000)
+    }
+  }
+  connect()
+  return () => {
+    stopped = true
+    window.clearTimeout(retry)
+    socket?.close()
+  }
+}
+
+export type ItemCard = {
+  item: MeetingItem
+  meetingId: string
+  seriesTitle: string
+  assigneeName?: string
+  response?: { kind: string; comment?: string; dueDate?: string }
+}
+export async function getItemCard(id: string): Promise<ItemCard> {
+  const { data } = await apiClient.get<
+    ItemDto & {
+      meeting_id: string
+      series_title: string
+      assignee?: { full_name: string }
+      last_response?: { kind: string; comment?: string; due_date?: string }
+    }
+  >('/items/' + id)
+  return {
+    item: fromItem(data),
+    meetingId: data.meeting_id,
+    seriesTitle: data.series_title,
+    assigneeName: data.assignee?.full_name,
+    response: data.last_response && {
+      kind: data.last_response.kind,
+      comment: data.last_response.comment,
+      dueDate: data.last_response.due_date,
+    },
+  }
+}
+
 export const versionHeader = (version: number) => ({ headers: { 'If-Match': String(version) } })
 
 // Отправляем только то, что ведущий изменил сам. Сервер помечает переданные поля как ручные
@@ -240,6 +296,7 @@ export type PublicPageDto = {
   series_title: string
   meeting_date: string
   today: string
+  preselected_action?: ResponseAction | null
 }
 export async function openPublicPage(token: string, params: URLSearchParams) {
   const { data } = await apiClient.get<PublicPageDto>('/p/' + encodeURIComponent(token), {

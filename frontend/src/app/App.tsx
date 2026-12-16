@@ -13,6 +13,7 @@ const SeriesPage = lazy(() => import('../pages/SeriesPage'))
 const SeriesFormPage = lazy(() => import('../pages/SeriesFormPage'))
 const MeetingPage = lazy(() => import('../pages/MeetingPage'))
 const ReviewPage = lazy(() => import('../pages/ReviewPage'))
+const ItemPage = lazy(() => import('../pages/ItemPage'))
 const PublicTaskPage = lazy(() => import('../pages/PublicTaskPage'))
 
 export default function App() {
@@ -62,6 +63,7 @@ export default function App() {
             <Route path="/series/new" element={<SeriesFormPage />} />
             <Route path="/series/:seriesId" element={<SeriesFormPage />} />
             <Route path="/series/:seriesId/meetings" element={<SeriesPage />} />
+            <Route path="/items/:itemId" element={<ItemPage />} />
             <Route path="/meetings/:meetingId" element={<MeetingPage />} />
             <Route path="/meetings/:meetingId/review" element={<ReviewPage />} />
             <Route path="/meetings/:meetingId/outcome/:result" element={<OutcomePage />} />
