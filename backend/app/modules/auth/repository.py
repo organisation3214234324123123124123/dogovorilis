@@ -66,6 +66,15 @@ def use_reset_token(db: Session, token_hash: str, now: datetime) -> PasswordRese
     )
 
 
+def password_changed_at(db: Session, user_id: uuid.UUID) -> datetime | None:
+    """Когда пароль меняли в последний раз. Меняется он только по ссылке сброса, и тогда же
+    гасятся все ссылки пользователя (used_at).
+    """
+    return db.scalar(
+        select(func.max(PasswordResetToken.used_at)).where(PasswordResetToken.user_id == user_id)
+    )
+
+
 def expire_reset_tokens(db: Session, user_id: uuid.UUID, now: datetime) -> None:
     db.execute(
         update(PasswordResetToken)

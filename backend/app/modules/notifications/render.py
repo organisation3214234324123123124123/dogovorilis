@@ -13,7 +13,7 @@ SUBJECTS = {
     NotificationType.SUMMARY: "Итоги встречи «{series_title}»",
     NotificationType.CONFIRM_REQUEST: "Подтвердите договорённость: {what}",
     NotificationType.CONFIRM_REPEAT: "Напоминание: подтвердите договорённости",
-    NotificationType.DUE_TOMORROW: "Завтра срок: {what}",
+    NotificationType.DUE_TOMORROW: "{when}: {what}",
     NotificationType.HOST_RESPONSE: "{person_name} ответил(а) по пункту «{what}»",
     NotificationType.ITEM_CHANGED: "Изменился пункт: {what}",
     NotificationType.ITEM_REASSIGNED: "Пункт передан другому: {what}",
@@ -31,7 +31,7 @@ LEADS = {
     NotificationType.SUMMARY: "Итоги встречи «{series_title}». Ведущий: {host_name}.",
     NotificationType.CONFIRM_REQUEST: "{host_name} просит подтвердить договорённость.",
     NotificationType.CONFIRM_REPEAT: "Вы ещё не подтвердили договорённости со встречи.",
-    NotificationType.DUE_TOMORROW: "Завтра срок по договорённости.",
+    NotificationType.DUE_TOMORROW: "{when} по договорённости.",
     NotificationType.ITEM_CHANGED: "Ведущий изменил пункт «{what}».",
     NotificationType.ITEM_REASSIGNED: "Пункт передан другому исполнителю.",
     NotificationType.PASSWORD_RESET: "Чтобы задать новый пароль, откройте ссылку.",
@@ -79,10 +79,31 @@ def _item_line(item: dict[str, Any]) -> str:
     return f"{item['what']} — {who + ', ' if who else ''}{_date(item.get('due_date'))}"
 
 
+def _due_label(payload: dict[str, Any]) -> str:
+    """Напоминание уходит не всегда накануне: лимит BR-11 переносит его на день срока,
+    а о сроке в понедельник напоминают в пятницу.
+    """
+    days = payload.get("days_left")
+    if days == 0:
+        return "Сегодня срок"
+    due = (payload.get("item") or {}).get("due_date")
+    return f"Срок {_date(due)}" if days not in (None, 1) and due else "Завтра срок"
+
+
 def _body(token_for: TokenFor, kind: NotificationType, payload: dict[str, Any]) -> list[str]:
     lead = LEADS.get(kind, "")
     lines = (
-        [lead.format(**{"series_title": "", "host_name": "", "what": _what(payload), **payload})]
+        [
+            lead.format(
+                **{
+                    "series_title": "",
+                    "host_name": "",
+                    "what": _what(payload),
+                    "when": _due_label(payload),
+                    **payload,
+                }
+            )
+        ]
         if lead
         else []
     )
@@ -126,7 +147,7 @@ def render(
         return issued[link_id]
 
     kind, payload = parts[0]
-    first = {**payload, "what": _what(payload)}
+    first = {**payload, "what": _what(payload), "when": _due_label(payload)}
     subject = SUBJECTS[kind].format(**{"series_title": "", "person_name": "", **first})
     if len(parts) > 1:
         subject = f"{subject} и ещё {len(parts) - 1}"
