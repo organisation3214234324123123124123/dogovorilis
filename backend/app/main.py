@@ -6,6 +6,7 @@ from app.core.errors import register_error_handlers
 from app.core.logging import RequestLogMiddleware, setup_logging
 from app.core.security import register_openapi_security
 from app.modules.analytics.router import router as analytics_router
+from app.modules.asr.router import router as asr_router
 from app.modules.auth.router import router as auth_router
 from app.modules.confirm.router import router as confirm_router
 from app.modules.demo.router import router as demo_router
@@ -125,6 +126,7 @@ def create_app() -> FastAPI:
         items_router,
         confirm_router,
         analytics_router,
+        asr_router,
         llm_router,
         live_router,
     ):

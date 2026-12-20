@@ -1,0 +1,17 @@
+.wrap, .box {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.box {
+  padding: 14px;
+  border: 1px solid #d9d9d9;
+  border-radius: 8px;
+  background: #fafafa;
+}
+.box small { color: #595959; font-size: 12px; }
+.box :global(.ant-btn) { height: auto; white-space: normal; min-height: 32px; }
+@media (max-width: 560px) {
+  .box { padding: 10px; }
+  .box :global(.ant-btn) { min-height: 42px; width: 100%; }
+}

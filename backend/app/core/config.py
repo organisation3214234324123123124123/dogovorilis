@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_SECRET_KEY = "dev-secret-change-me"
@@ -29,6 +29,11 @@ class Settings(BaseSettings):
     llm_api_key: str = ""
     llm_base_url: str = "https://llm.api.cloud.yandex.net/v1"
     llm_model: str = ""
+
+    asr_enabled: bool = False
+    asr_model: Literal["small"] = "small"
+    asr_model_dir: str = ""
+    asr_max_concurrent: int = Field(default=1, ge=1, le=4)
 
     smtp_host: str = ""
     smtp_port: int = 587

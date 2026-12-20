@@ -153,7 +153,14 @@ class ItemHistory(BaseModel):
     )
 
 
+class ReviewedVoiceFields(BaseModel):
+    assignee_person_id: uuid.UUID | None = None
+    due_date: date | None = None
+    done_criteria: str | None = Field(None, max_length=500)
+
+
 class ItemCreate(BaseModel):
+    reviewed_voice: ReviewedVoiceFields | None = None
     raw_text: str = Field(
         min_length=1,
         max_length=1000,

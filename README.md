@@ -87,3 +87,7 @@ make smoke       # сквозной сценарий на запущенном �
 
 ## Документация
 [Архитектура](docs/architecture.md) · [Контракт API](docs/api/openapi.yaml)
+
+## Голосовой режим
+
+[Запуск, модели и тесты](docs/voice.md) · [Памятка ведущего](docs/how-it-works.pdf)

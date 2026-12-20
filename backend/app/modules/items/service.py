@@ -30,6 +30,7 @@ from app.modules.items.models import (
     ItemAction,
     ItemComment,
     ItemEvent,
+    ItemSource,
     ItemStatus,
 )
 from app.modules.items.parsing import parse_line
@@ -439,6 +440,16 @@ def create_item(db: Session, user: User, meeting_id: uuid.UUID, body: ItemCreate
         raise ValidationFailed("Пункт повестки не из этой встречи", field="agenda_item_id")
     _check_rate(db, meeting.id)
     today = today_in(series.timezone)
+    voice = body.reviewed_voice
+    if voice is not None:
+        if meeting.status == MeetingStatus.SENT:
+            raise Conflict("Итог уже отправлен", code="ALREADY_SENT")
+        if voice.assignee_person_id and not series_service.is_member(
+            db, series.id, voice.assignee_person_id
+        ):
+            raise ValidationFailed("Исполнитель не участник серии", code="NOT_A_PARTICIPANT")
+        if voice.due_date and voice.due_date < today:
+            raise ValidationFailed("Срок раньше сегодняшнего дня", code="DUE_IN_PAST")
 
     item = repository.add(
         db,
@@ -447,7 +458,12 @@ def create_item(db: Session, user: User, meeting_id: uuid.UUID, body: ItemCreate
             series_id=series.id,
             agenda_item_id=body.agenda_item_id,
             raw_text=body.raw_text,
-            manual_fields=[],
+            source=ItemSource.ASR if voice else ItemSource.MANUAL,
+            manual_fields=list(EDITABLE_FIELDS) if voice else [],
+            assignee_person_id=voice.assignee_person_id if voice else None,
+            due_date=voice.due_date if voice else None,
+            done_criteria=voice.done_criteria if voice else None,
+            what=body.raw_text if voice and len(body.raw_text) <= 500 else None,
         ),
     )
     _journal(db, user, item, ItemAction.CREATED)
@@ -465,12 +481,15 @@ def create_item(db: Session, user: User, meeting_id: uuid.UUID, body: ItemCreate
     filled = [f for f in PARSED_FIELDS if getattr(parsed, f) is not None]
     for field in filled:
         setattr(item, field, getattr(parsed, field))
-    for enrich in ENRICHERS:
-        enrich(db, item)
+    if voice is None:
+        for enrich in ENRICHERS:
+            enrich(db, item)
+    else:
+        filled = [field for field in EDITABLE_FIELDS if getattr(item, field) is not None]
     db.flush()
     gaps_service.recalc(db, item, today, _assignee_name(db, item), parsed.namesakes)
     analytics_service.track(
-        db, "decision_captured", source="manual", fields_filled=filled, **_ids(user, item)
+        db, "decision_captured", source=item.source.value, fields_filled=filled, **_ids(user, item)
     )
     if meeting.status == MeetingStatus.SENT:
         send_item(db, user, item, series, datetime.now(UTC))

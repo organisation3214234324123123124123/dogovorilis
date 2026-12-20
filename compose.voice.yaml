@@ -1,0 +1,46 @@
+# Локальный стенд. Использовать вместе с compose.yaml и compose.override.yaml.
+services:
+  backend:
+    image: dogovorilis-voice-api:local
+    build:
+      args:
+        WITH_VOICE: "1"
+    ports: !override
+      - "127.0.0.1:18082:8000"
+    environment:
+      ASR_ENABLED: "true"
+      ASR_MODEL: small
+      ASR_MODEL_DIR: /home/app/models
+      ASR_MAX_CONCURRENT: "1"
+      ASR_QWEN_URL: http://qwen:8080/v1
+      ASR_QWEN_MODEL: qwen3.5-2b
+    volumes:
+      - whisper:/home/app/models
+  mailpit:
+    ports: !override
+      - "127.0.0.1:18025:8025"
+  web:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:15173:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+  weights:
+    image: python:3.12-slim
+    entrypoint: ["python", "/download.py"]
+    volumes:
+      - ./scripts/download_qwen.py:/download.py:ro
+      - qwen:/models
+  qwen:
+    image: ghcr.io/ggml-org/llama.cpp:server
+    depends_on:
+      weights:
+        condition: service_completed_successfully
+    volumes:
+      - qwen:/models:ro
+    command: ["-m", "/models/qwen.gguf", "--alias", "qwen3.5-2b", "--host", "0.0.0.0", "--port", "8080", "-c", "2048", "-t", "2", "-np", "1", "--jinja", "--reasoning", "off"]
+
+volumes:
+  whisper:
+  qwen:

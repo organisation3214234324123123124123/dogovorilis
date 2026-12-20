@@ -1,0 +1,45 @@
+.header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(100%, 1120px);
+  margin: 0 auto;
+  padding-bottom: 12px;
+  min-height: 48px;
+  border-bottom: 1px solid #f0f0f0;
+}
+.brand {
+  font-weight: 500;
+  color: #222;
+  text-decoration: none;
+}
+.brand:hover {
+  color: #1677ff;
+}
+.user {
+  min-width: 0;
+  margin-left: auto;
+  color: #595959;
+  font-size: 12px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.demo {
+  color: #595959;
+  font-size: 12px;
+}
+@media (max-width: 600px) {
+  .user {
+    display: none;
+  }
+  .header {
+    gap: 8px;
+    padding-bottom: 8px;
+    flex-wrap: wrap;
+  }
+  .header :global(.ant-btn) {
+    margin-left: auto;
+    min-height: 40px;
+  }
+}

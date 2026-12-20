@@ -1,0 +1,41 @@
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 16px 0 24px;
+}
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.72fr) minmax(360px, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+.item > div:empty {
+  display: none;
+}
+.missing {
+  color: #bd282c;
+  font-size: 13px;
+}
+@media (max-width: 900px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.preview {
+  background: #f5f5f5;
+  border-radius: 4px;
+  padding: 12px;
+  gap: 8px;
+}
+.recipient {
+  border-bottom: 1px solid #eee;
+  padding-bottom: 8px;
+}
