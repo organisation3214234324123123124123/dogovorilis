@@ -1,4 +1,13 @@
 # Локальный стенд. Использовать вместе с compose.yaml и compose.override.yaml.
+x-app-env: &app-env
+  # Тот же Qwen разбирает и напечатанные решения: текст не уходит за пределы стенда.
+  LLM_API_KEY: ""
+  LLM_BASE_URL: http://qwen:8080/v1
+  LLM_MODEL: qwen3.5-2b
+  LLM_TIMEOUT_SECONDS: "60"
+  # На этот адрес ведут ссылки из писем.
+  PUBLIC_BASE_URL: http://localhost:15173
+
 services:
   backend:
     image: dogovorilis-voice-api:local
@@ -8,6 +17,7 @@ services:
     ports: !override
       - "127.0.0.1:18082:8000"
     environment:
+      <<: *app-env
       ASR_ENABLED: "true"
       ASR_MODEL: small
       ASR_MODEL_DIR: /home/app/models
@@ -16,6 +26,12 @@ services:
       ASR_QWEN_MODEL: qwen3.5-2b
     volumes:
       - whisper:/home/app/models
+  worker:
+    environment:
+      <<: *app-env
+  beat:
+    environment:
+      <<: *app-env
   mailpit:
     ports: !override
       - "127.0.0.1:18025:8025"

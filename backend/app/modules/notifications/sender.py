@@ -1,7 +1,10 @@
 import logging
 import smtplib
+import ssl
 import uuid
 from collections import defaultdict
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, time, timedelta
 from email.message import EmailMessage
 from email.utils import formataddr
@@ -80,6 +83,30 @@ def _sender_identity(db: Session, mail: Notification) -> tuple[str, str | None]:
     return (f"{host.full_name} через {FROM_NAME}", str(host.email)) if host else (FROM_NAME, None)
 
 
+@contextmanager
+def smtp_session() -> Iterator[smtplib.SMTP]:
+    """Соединение с почтовым сервером из SMTP_*: шифрование, затем вход."""
+    settings = get_settings()
+    address = (settings.smtp_host, settings.smtp_port)
+    tls = ssl.create_default_context()  # с проверкой сертификата: иначе пароль можно перехватить
+    if settings.smtp_port == SMTPS_PORT:
+        connection = smtplib.SMTP_SSL(*address, timeout=SMTP_TIMEOUT_SEC, context=tls)
+        encrypted = True
+    else:
+        connection = smtplib.SMTP(*address, timeout=SMTP_TIMEOUT_SEC)
+        encrypted = False
+    with connection as smtp:
+        smtp.ehlo_or_helo_if_needed()  # до приветствия список расширений сервера пуст
+        if not encrypted and smtp.has_extn("starttls"):
+            smtp.starttls(context=tls)
+            encrypted = True
+        if settings.smtp_user:
+            if not encrypted:
+                raise TransientMailError("сервер не предлагает STARTTLS, пароль не отправлен")
+            smtp.login(settings.smtp_user, settings.smtp_password)
+        yield smtp
+
+
 def deliver(mail: Notification) -> None:
     """Единственный выход к Postbox/SMTP. Без SMTP_HOST письмо только пишется в лог."""
     db = object_session(mail)
@@ -104,14 +131,12 @@ def deliver(mail: Notification) -> None:
         message["Reply-To"] = reply_to
     message.set_content(letter.text)
     message.add_alternative(letter.html, subtype="html")
-    smtp_class = smtplib.SMTP_SSL if settings.smtp_port == SMTPS_PORT else smtplib.SMTP
     try:
-        with smtp_class(settings.smtp_host, settings.smtp_port, timeout=SMTP_TIMEOUT_SEC) as smtp:
-            if smtp_class is smtplib.SMTP and smtp.has_extn("starttls"):
-                smtp.starttls()
-            if settings.smtp_user:
-                smtp.login(settings.smtp_user, settings.smtp_password)
+        with smtp_session() as smtp:
             smtp.send_message(message)
+    except smtplib.SMTPAuthenticationError as exc:
+        # неверные SMTP_USER/SMTP_PASSWORD - ошибка настройки, а не письма: его нельзя терять
+        raise TransientMailError(f"вход на почтовый сервер отклонён: {exc.smtp_code}") from exc
     except smtplib.SMTPRecipientsRefused as exc:
         raise PermanentMailError(f"адрес отклонён: {exc.args[0]}") from exc
     except smtplib.SMTPResponseException as exc:

@@ -1,5 +1,7 @@
 from functools import lru_cache
+from ipaddress import ip_address
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -30,6 +32,8 @@ class Settings(BaseSettings):
     llm_base_url: str = "https://llm.api.cloud.yandex.net/v1"
     llm_model: str = ""
     llm_dpa_confirmed: bool = False
+    # Общий срок одного разбора. Локальной модели на CPU нужно больше, чем облачной.
+    llm_timeout_seconds: float = Field(default=8, ge=1, le=60)
 
     asr_enabled: bool = False
     asr_model: Literal["small"] = "small"
@@ -59,6 +63,16 @@ class Settings(BaseSettings):
     @property
     def is_dev(self) -> bool:
         return self.dev_mode
+
+    @property
+    def llm_is_local(self) -> bool:
+        """Модель в нашем контуре: сервис compose (имя без точек) или частный IP-адрес."""
+        host = urlsplit(self.llm_base_url).hostname or ""
+        try:
+            address = ip_address(host)
+        except ValueError:
+            return bool(host) and "." not in host
+        return address.is_loopback or (address.is_private and not address.is_unspecified)
 
     @property
     def demo_team_email_list(self) -> list[str]:

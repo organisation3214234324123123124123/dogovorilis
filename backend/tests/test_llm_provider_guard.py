@@ -1,5 +1,6 @@
 import uuid
 
+import httpx
 import pytest
 from sqlalchemy import func, select
 
@@ -89,3 +90,45 @@ def test_confirmation_or_dev_mode_enables_provider(
     health = client.get("/api/v1/health").json()["llm"]
     assert health["available"] is True
     assert health["provider"] == "provider.example"
+
+
+@pytest.mark.parametrize(
+    "base_url", ["http://qwen:8080/v1", "http://127.0.0.1:8080/v1", "http://10.0.0.5:8080/v1"]
+)
+def test_local_model_needs_neither_key_nor_contract(
+    client, monkeypatch: pytest.MonkeyPatch, base_url: str
+) -> None:
+    from app.modules.health import heartbeat
+
+    production_llm(monkeypatch, None)
+    monkeypatch.setenv("LLM_API_KEY", "")
+    monkeypatch.setenv("LLM_BASE_URL", base_url)
+    get_settings.cache_clear()
+    monkeypatch.setattr(heartbeat, "last_run", lambda: None)
+    assert isinstance(get_llm_client(), OpenAICompatClient)
+    assert client.get("/api/v1/health").json()["llm"]["available"] is True
+
+
+@pytest.mark.parametrize(
+    "base_url", ["https://provider.example/v1", "http://8.8.8.8/v1", "http://0.0.0.0/v1", ""]
+)
+def test_external_address_is_not_treated_as_local(
+    monkeypatch: pytest.MonkeyPatch, base_url: str
+) -> None:
+    production_llm(monkeypatch, None)
+    monkeypatch.setenv("LLM_BASE_URL", base_url)
+    get_settings.cache_clear()
+    assert isinstance(get_llm_client(), StubLLMClient)
+
+
+def test_local_request_has_no_authorization_header(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return httpx.Response(200, json={"choices": [{"message": {"content": "{}"}}]})
+
+    OpenAICompatClient(
+        "http://qwen:8080/v1", "", "qwen", transport=httpx.MockTransport(handler)
+    ).complete("system", {}, timeout=5)
+    assert "authorization" not in sent[0].headers

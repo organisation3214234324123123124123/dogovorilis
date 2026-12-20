@@ -76,6 +76,19 @@ def test_system_prompt_is_active_version_from_db(world, persons) -> None:
     assert client.calls[0]["system_prompt"] == "SYSTEM-PARSE-V"
 
 
+def test_local_model_gets_whole_configured_budget(
+    world, persons, monkeypatch: pytest.MonkeyPatch, settings_reset: None
+) -> None:
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("LLM_BASE_URL", "http://qwen:8080/v1")
+    monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "45")
+    get_settings.cache_clear()
+    client = FakeLLM(reply())
+    run(world, persons, client)
+    assert 44 < client.calls[0]["timeout"] <= 45
+
+
 def test_timeout_argument_is_four_seconds_per_attempt(world, persons) -> None:
     client = FakeLLM(reply())
     run(world, persons, client)

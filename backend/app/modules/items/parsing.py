@@ -10,6 +10,8 @@ from typing import Any, Protocol
 
 import pymorphy3
 
+from app.modules.items.short_names import SHORT_NAMES
+
 WEEKDAYS = (
     ("понедельник", "понедельника", "понедельнику"),
     ("вторник", "вторника", "вторнику"),
@@ -144,6 +146,17 @@ def _matches(name: str, word: str) -> bool:
     )
 
 
+def name_matches(first_name: str, word: str) -> bool:
+    """Имя или его уменьшительная форма. Уменьшительные только с большой буквы: «света», «слава»
+    - ещё и обычные слова.
+    """
+    if _matches(first_name, word):
+        return True
+    return word[:1].isupper() and any(
+        _matches(short, word) for short in SHORT_NAMES.get(_norm(first_name), "").split()
+    )
+
+
 def _find_assignee(
     words: list[re.Match[str]], participants: Sequence[Participant]
 ) -> tuple[Any | None, set[int], list[str]]:
@@ -154,7 +167,7 @@ def _find_assignee(
         if not parts:
             continue
         for i, w in enumerate(words):
-            if not _matches(parts[0], w.group()):
+            if not name_matches(parts[0], w.group()):
                 continue
             surname_at = None
             if len(parts) > 1:

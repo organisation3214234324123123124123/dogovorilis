@@ -41,4 +41,5 @@
 - **`/api/v1/health` отвечает `degraded`.** Стек работает с ограничениями: без ключа нейросети работает заглушка. Для локального запуска это нормально.
 - **`/api/v1/health` отвечает 503.** Недоступна база или Redis: `make ps` и `make logs s=db` / `make logs s=redis`.
 - **Нужна чистая база.** `docker compose down -v` удаляет том `pgdata`, при следующем запуске миграции и демо-данные накатятся заново.
+- **Письма не уходят с сервера.** Проверьте `SMTP_*`, `MAIL_FROM` и `PUBLIC_BASE_URL` одной командой: `docker compose -f compose.yaml exec worker python -m app.modules.notifications.check you@example.ru`. Она отправит тестовое письмо или покажет ответ почтового сервера.
 - **Письма не видно.** В режиме разработки они лежат в Mailpit: http://localhost:8025.

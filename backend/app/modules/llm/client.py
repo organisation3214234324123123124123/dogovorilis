@@ -81,7 +81,7 @@ class OpenAICompatClient:
                 return http.post(
                     f"{self.base_url}/chat/completions",
                     json=body,
-                    headers={"Authorization": f"Bearer {self.api_key}"},
+                    headers={"Authorization": f"Bearer {self.api_key}"} if self.api_key else {},
                 )
         except httpx.TimeoutException as exc:
             raise LLMTimeout("timeout") from exc
@@ -144,13 +144,16 @@ class StubLLMClient:
 
 
 def llm_configured() -> bool:
-    """На стенде достаточно ключа и модели, а в боевой среде нужен ещё и договор"""
+    """На стенде достаточно ключа и модели, а в боевой среде нужен ещё и договор.
+
+    Локальной модели не нужны ни ключ, ни договор: текст не уходит наружу.
+    """
     settings = get_settings()
-    return (
-        bool(settings.llm_api_key)
-        and bool(settings.llm_model.strip())
-        and (settings.is_dev or settings.llm_dpa_confirmed)
-    )
+    if not settings.llm_model.strip():
+        return False
+    if settings.llm_is_local:
+        return True
+    return bool(settings.llm_api_key) and (settings.is_dev or settings.llm_dpa_confirmed)
 
 
 def get_llm_client() -> LLMClient:

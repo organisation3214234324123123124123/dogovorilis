@@ -8,15 +8,15 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.errors import NotFound
 from app.models import Item, Person
 from app.modules.llm import repository
 from app.modules.llm.client import LLMClient, LLMError, LLMRateLimited, LLMResponse, LLMTimeout
+from app.modules.llm.grounding import keep_grounded
 from app.modules.llm.models import LlmCall, LlmOutcome, LlmPrompt, LlmTask
 from app.modules.llm.schemas import PromptCreate
 
-TIMEOUT_SECONDS = 8
-ATTEMPT_SECONDS = 4
 RETRY_PAUSE_SECONDS = 0.3
 QUESTION_MAX = 120
 WEEKDAYS = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
@@ -201,10 +201,17 @@ def _run(
     prompt: LlmPrompt,
     meeting_id: uuid.UUID | None,
     payload: dict,
-    attempt_seconds: float = TIMEOUT_SECONDS,
+    *,
+    attempts_share_deadline: bool = False,
 ) -> tuple[LlmOutcome, dict | None]:
+    settings = get_settings()
     started = time.perf_counter()
-    deadline = time.monotonic() + TIMEOUT_SECONDS
+    deadline = time.monotonic() + settings.llm_timeout_seconds
+    attempt_seconds = settings.llm_timeout_seconds
+    # Локальная модель на CPU считает дольше половины срока: оборванный ответ пришлось бы
+    # считать заново, поэтому первой попытке отдаём весь срок.
+    if attempts_share_deadline and not settings.llm_is_local:
+        attempt_seconds /= 2
     tokens_in: int | None = None
     tokens_out: int | None = None
     outcome = LlmOutcome.INVALID_OUTPUT
@@ -271,11 +278,13 @@ def parse_text(
         "weekday": WEEKDAYS[today.weekday()],
         "participants": [{"id": f"p{i}", "name": _first_name(p)} for i, p in enumerate(persons, 1)],
     }
-    outcome, data = _run(db, client, prompt, meeting_id, payload, ATTEMPT_SECONDS)
+    outcome, data = _run(db, client, prompt, meeting_id, payload, attempts_share_deadline=True)
     if outcome != LlmOutcome.OK or data is None:
         return ParseResult(outcome)
     ids = {f"p{i}": str(p.id) for i, p in enumerate(persons, 1)}
     fields = _validate(data, today, ids)
+    if get_settings().llm_is_local:
+        fields = keep_grounded(fields, text, today, persons)
     if _has_namesake(fields["assignee_id"], persons):
         fields["assignee_id"] = None
     return ParseResult(outcome, **fields)

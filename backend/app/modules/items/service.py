@@ -9,6 +9,7 @@ from sqlalchemy import event
 from sqlalchemy.orm import Session, SessionTransaction
 
 from app.core.business_days import add_business_days
+from app.core.config import get_settings
 from app.core.db import SessionLocal, get_engine
 from app.core.errors import (
     Conflict,
@@ -497,7 +498,7 @@ def create_item(db: Session, user: User, meeting_id: uuid.UUID, body: ItemCreate
     )
     if meeting.status == MeetingStatus.SENT:
         send_item(db, user, item, series, datetime.now(UTC))
-    elif item.status == ItemStatus.DRAFT:
+    elif item.status == ItemStatus.DRAFT and voice is None:  # голосовой пункт ведущий уже проверил
         _schedule_item_enrichment(db, item.id)
 
     read = _one(db, item, series.timezone)
@@ -528,6 +529,10 @@ def _drop_item_enrichment(session: Session, previous_transaction: SessionTransac
         session.info.pop(ITEM_ENRICHMENT_OUTBOX, None)
 
 
+class LocalModelBusy(Exception):
+    pass
+
+
 def enrich_item_background(item_id: uuid.UUID) -> bool:
     """Разбираем текст без блокировки, чтобы ведущий мог править пункт"""
     client = get_llm_client()
@@ -556,6 +561,9 @@ def enrich_item_background(item_id: uuid.UUID) -> bool:
         )
         db.commit()
 
+    if parsed.outcome == LlmOutcome.TIMEOUT and get_settings().llm_is_local:
+        # локальная модель отвечает по одному: пункт ждал в её очереди, задача повторится
+        raise LocalModelBusy
     if parsed.outcome != LlmOutcome.OK:
         return False
 

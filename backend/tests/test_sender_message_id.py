@@ -28,6 +28,8 @@ def test_deliver_sets_message_id_of_notification(
         def __exit__(self, *_exc: Any) -> None:
             return None
 
+        def ehlo_or_helo_if_needed(self) -> None: ...
+
         def has_extn(self, _name: str) -> bool:
             return False
 
