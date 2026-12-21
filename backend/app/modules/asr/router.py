@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 from anyio import fail_after
 from fastapi import APIRouter, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
@@ -52,13 +52,41 @@ class MemoryMultipartParser(MultiPartParser):
     spool_max_size = MAX_REQUEST_BYTES
 
 
-class VoiceDraft(BaseModel):
-    transcript: str
+class VoiceDecision(BaseModel):
     text: str
     assignee_id: uuid.UUID | None
     due_date: date | None
     done_criteria: str | None
     manual: bool
+
+
+class VoiceDraft(VoiceDecision):
+    """Первое предложение в полях верхнего уровня, все предложения фрагмента - в decisions."""
+
+    transcript: str
+    decisions: list[VoiceDecision]
+
+
+class VoiceTranscript(BaseModel):
+    """Расшифровка одного фрагмента длинной записи; пустая, если в нём только тишина."""
+
+    transcript: str
+
+
+class VoiceWindow(BaseModel):
+    """Кусок расшифровки для разбора. Поручения берутся только из text.
+
+    before и after - соседние предложения: по ним модель понимает, о чём речь, а поручение,
+    сказанное на стыке, достаётся тому окну, в котором оно закончилось.
+    """
+
+    before: str = Field(default="", max_length=2000)
+    text: str = Field(min_length=1, max_length=4000)
+    after: str = Field(default="", max_length=2000)
+
+
+class VoiceDecisions(BaseModel):
+    decisions: list[VoiceDecision]
 
 
 @lru_cache(maxsize=4)
@@ -116,33 +144,27 @@ def _draft(audio: bytes, media_type: str, members: dict[str, str], today: date) 
 
     settings = get_settings()
     transcript = transcribe(audio, media_type, settings.asr_model, settings.asr_model_dir)
-    return VoiceDraft(transcript=transcript, **extract(transcript, members, today))
+    decisions = extract(transcript, members, today)
+    return VoiceDraft(transcript=transcript, decisions=decisions, **decisions[0])
 
 
-@router.post(
-    "/meetings/{meeting_id}/voice",
-    tags=["meetings"],
-    summary="Распознать голосовой черновик решения",
-    response_model=VoiceDraft,
-    responses=errors(401, 404, 408, 409, 413, 415, 422, 429, 503),
-    openapi_extra={
-        "requestBody": {
-            "required": True,
-            "content": {
-                "multipart/form-data": {
-                    "schema": {
-                        "type": "object",
-                        "required": ["audio"],
-                        "properties": {"audio": {"type": "string", "format": "binary"}},
-                    },
+_AUDIO_BODY = {
+    "requestBody": {
+        "required": True,
+        "content": {
+            "multipart/form-data": {
+                "schema": {
+                    "type": "object",
+                    "required": ["audio"],
+                    "properties": {"audio": {"type": "string", "format": "binary"}},
                 },
             },
         },
     },
-)
-async def voice(
-    meeting_id: uuid.UUID, request: Request, db: SessionDep, user: CurrentUser
-) -> VoiceDraft:
+}
+
+
+async def _live_series(db: SessionDep, user: CurrentUser, meeting_id: uuid.UUID):
     settings = get_settings()
     if not settings.asr_enabled:
         raise VoiceUnavailable("Голосовой ввод выключен", code="ASR_DISABLED")
@@ -152,7 +174,76 @@ async def voice(
     series_service.archived_guard(series)
     if meeting.status != MeetingStatus.LIVE:
         raise Conflict("Встреча не идёт", code="MEETING_NOT_LIVE")
+    return series
 
+
+def _transcript(audio: bytes, media_type: str) -> str:
+    settings = get_settings()
+    try:
+        return transcribe(audio, media_type, settings.asr_model, settings.asr_model_dir)
+    except ValidationFailed as error:
+        if error.code == "NO_SPEECH":
+            return ""
+        raise
+
+
+@router.post(
+    "/meetings/{meeting_id}/voice/transcript",
+    tags=["meetings"],
+    summary="Распознать фрагмент длинной записи",
+    response_model=VoiceTranscript,
+    responses=errors(401, 404, 408, 409, 413, 415, 422, 429, 503),
+    openapi_extra=_AUDIO_BODY,
+)
+async def voice_transcript(
+    meeting_id: uuid.UUID, request: Request, db: SessionDep, user: CurrentUser
+) -> VoiceTranscript:
+    await _live_series(db, user, meeting_id)
+    capacity = _capacity(get_settings().asr_max_concurrent)
+    if not capacity.acquire(blocking=False):
+        raise RateLimited("Распознавание занято, попробуйте ещё раз", retry_after=3)
+    try:
+        audio, media_type = await _read_upload(request)
+        return VoiceTranscript(transcript=await run_in_threadpool(_transcript, audio, media_type))
+    finally:
+        capacity.release()
+
+
+@router.post(
+    "/meetings/{meeting_id}/voice/decisions",
+    tags=["meetings"],
+    summary="Выделить поручения из куска расшифровки",
+    response_model=VoiceDecisions,
+    responses=errors(401, 404, 409, 422, 503),
+)
+async def voice_decisions(
+    meeting_id: uuid.UUID, window: VoiceWindow, db: SessionDep, user: CurrentUser
+) -> VoiceDecisions:
+    from app.modules.asr.extract import extract_window
+
+    series = await _live_series(db, user, meeting_id)
+    persons = await run_in_threadpool(series_service.member_persons, db, series.id)
+    members = {str(person.id): person.full_name for person in persons}
+    today = datetime.now(ZoneInfo(series.timezone)).date()
+    found = await run_in_threadpool(
+        extract_window, window.before, window.text, window.after, members, today
+    )
+    return VoiceDecisions(decisions=found)
+
+
+@router.post(
+    "/meetings/{meeting_id}/voice",
+    tags=["meetings"],
+    summary="Распознать голосовой черновик решения",
+    response_model=VoiceDraft,
+    responses=errors(401, 404, 408, 409, 413, 415, 422, 429, 503),
+    openapi_extra=_AUDIO_BODY,
+)
+async def voice(
+    meeting_id: uuid.UUID, request: Request, db: SessionDep, user: CurrentUser
+) -> VoiceDraft:
+    settings = get_settings()
+    series = await _live_series(db, user, meeting_id)
     capacity = _capacity(settings.asr_max_concurrent)
     if not capacity.acquire(blocking=False):
         raise RateLimited("Распознавание занято, попробуйте ещё раз", retry_after=3)

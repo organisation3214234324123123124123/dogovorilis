@@ -52,13 +52,14 @@ def test_voice_draft_contains_transcript_without_creating_item(
     def fake_extract(transcript, members, today):
         assert members == {str(world.person.id): world.person.full_name}
         assert today == datetime.now(ZoneInfo(world.series.timezone)).date()
-        return {
+        first = {
             "text": transcript,
             "assignee_id": str(world.person.id),
             "due_date": None,
             "done_criteria": None,
             "manual": True,
         }
+        return [first, first | {"text": "Обновить договор", "assignee_id": None}]
 
     monkeypatch.setattr(voice_router, "transcribe", fake_transcribe)
     monkeypatch.setattr(extract, "extract", fake_extract)
@@ -71,6 +72,22 @@ def test_voice_draft_contains_transcript_without_creating_item(
         "due_date": None,
         "done_criteria": None,
         "manual": True,
+        "decisions": [
+            {
+                "text": "Подготовить отчёт",
+                "assignee_id": str(world.person.id),
+                "due_date": None,
+                "done_criteria": None,
+                "manual": True,
+            },
+            {
+                "text": "Обновить договор",
+                "assignee_id": None,
+                "due_date": None,
+                "done_criteria": None,
+                "manual": True,
+            },
+        ],
     }
     assert db.scalar(select(func.count()).select_from(Item)) == count
 
@@ -129,7 +146,7 @@ def test_voice_can_be_disabled(authed, live_voice, monkeypatch):
     assert response.json()["code"] == "ASR_DISABLED"
 
 
-@pytest.mark.parametrize(("seconds", "expected"), [(1, "ok"), (61, "AUDIO_TOO_LONG")])
+@pytest.mark.parametrize(("seconds", "expected"), [(1, "ok"), (301, "AUDIO_TOO_LONG")])
 def test_decode_real_ogg_enforces_duration(seconds, expected):
     av = pytest.importorskip("av")
     np = pytest.importorskip("numpy")
@@ -160,3 +177,51 @@ def test_missing_recognition_dependency_is_unavailable(monkeypatch):
     monkeypatch.setattr(recognition, "_decode", no_dependency)
     with pytest.raises(recognition.VoiceUnavailable):
         recognition.transcribe(b"audio", "audio/ogg", "small", "")
+
+
+def test_fragment_transcript_and_silence(authed, live_voice, monkeypatch):
+    path = live_voice + "/transcript"
+    monkeypatch.setattr(voice_router, "transcribe", lambda *args: "Дима обновит договор")
+    response = authed.post(path, files=AUDIO)
+    assert response.status_code == 200, response.text
+    assert response.json() == {"transcript": "Дима обновит договор"}
+
+    def silence(*args):
+        raise ValidationFailed("Речь не распознана", code="NO_SPEECH")
+
+    monkeypatch.setattr(voice_router, "transcribe", silence)
+    assert authed.post(path, files=AUDIO).json() == {"transcript": ""}
+
+
+def test_window_decisions_use_members_and_meeting_date(authed, db, world, live_voice, monkeypatch):
+    add_member(db, world.series, world.person)
+    calls = []
+
+    def fake_window(before, text, after, members, today):
+        calls.append((before, text, after, members, today))
+        return [
+            {
+                "text": "Обновить договор",
+                "assignee_id": str(world.person.id),
+                "due_date": None,
+                "done_criteria": None,
+                "manual": True,
+            }
+        ]
+
+    monkeypatch.setattr(extract, "extract_window", fake_window)
+    body = {"before": "Раньше.", "text": "Обновить договор.", "after": "Потом."}
+    response = authed.post(live_voice + "/decisions", json=body)
+    assert response.status_code == 200, response.text
+    assert response.json()["decisions"][0]["text"] == "Обновить договор"
+    ((before, text, after, members, today),) = calls
+    assert (before, text, after) == ("Раньше.", "Обновить договор.", "Потом.")
+    assert members == {str(world.person.id): world.person.full_name}
+    assert today == datetime.now(ZoneInfo(world.series.timezone)).date()
+    assert authed.post(live_voice + "/decisions", json={"text": ""}).status_code == 422
+
+
+def test_window_decisions_need_live_meeting(authed, world):
+    path = f"/api/v1/meetings/{world.meeting.id}/voice/decisions"
+    response = authed.post(path, json={"text": "Обновить договор."})
+    assert response.status_code in (409, 503)

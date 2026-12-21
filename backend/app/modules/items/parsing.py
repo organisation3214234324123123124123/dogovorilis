@@ -12,18 +12,19 @@ import pymorphy3
 
 from app.modules.items.short_names import SHORT_NAMES
 
+# винительный, родительный, дательный и именительный падежи
 WEEKDAYS = (
-    ("понедельник", "понедельника", "понедельнику"),
-    ("вторник", "вторника", "вторнику"),
-    ("среду", "среды", "среде"),
-    ("четверг", "четверга", "четвергу"),
-    ("пятницу", "пятницы", "пятнице"),
-    ("субботу", "субботы", "субботе"),
-    ("воскресенье", "воскресенья", "воскресенью"),
+    ("понедельник", "понедельника", "понедельнику", "понедельник"),
+    ("вторник", "вторника", "вторнику", "вторник"),
+    ("среду", "среды", "среде", "среда"),
+    ("четверг", "четверга", "четвергу", "четверг"),
+    ("пятницу", "пятницы", "пятнице", "пятница"),
+    ("субботу", "субботы", "субботе", "суббота"),
+    ("воскресенье", "воскресенья", "воскресенью", "воскресенье"),
 )
-_ACC = "|".join(acc for acc, _, _ in WEEKDAYS)
-_GEN = "|".join(gen for _, gen, _ in WEEKDAYS)
-_DAT = "|".join(dat for _, _, dat in WEEKDAYS)
+_ACC = "|".join(forms[0] for forms in WEEKDAYS)
+_ANY_DAY = "|".join(sorted({form for forms in WEEKDAYS for form in forms}, key=len, reverse=True))
+_NOM_ONLY = "|".join(forms[3] for forms in WEEKDAYS if forms[3] != forms[0])
 MONTHS = [
     "января",
     "февраля",
@@ -64,19 +65,45 @@ VAGUE_PHRASES = (
 PAST_DATE_KEEP_DAYS = 183
 PREPOSITIONS = {"с", "со", "у", "для", "от", "к", "по"}
 _WORD = re.compile(r"[\w-]+", re.UNICODE)
-_WEEKDAY = re.compile(rf"\b(?:(в|во)\s+({_ACC})|(к)\s+({_DAT})|(до)\s+({_GEN}))\b", re.I)
-_DATE = re.compile(r"\b(?:к|до)\s+(\d{1,2})\.(\d{1,2})(?:\.(\d{4}|\d{2}))?(?![\d.]*\d)", re.I)
-_DATE_WORDS = re.compile(
-    r"\b(?:к|до)\s+(\d{1,2})\s+(" + "|".join(MONTHS) + r")(?:\s+(\d{4}))?\b", re.I
+# «в среду», «на среду», «к среде», «до среды», «по среду», «срок: среда»,
+# «в эту / ближайшую / следующую среду», «до следующей среды»
+_WEEKDAY = re.compile(
+    r"\b(?P<prep>в|во|на|по|к|до|срок|дедлайн)\s*[:—–-]?\s*"
+    r"(?:(?P<mod>эт(?:у|от|о|ой|ому|ого)|ближайш\w*|следующ\w*)\s+)?"
+    rf"(?P<day>{_ANY_DAY})\b",
+    re.I,
 )
+# падеж дня должен подходить к предлогу: «в среде тестирования» - не срок
+_CASE_BY_PREP = {"в": 0, "во": 0, "на": 0, "по": 0, "до": 1, "к": 2, "срок": 3, "дедлайн": 3}
+
+
+def _weekday_match(text: str) -> re.Match[str] | None:
+    for m in _WEEKDAY.finditer(text):
+        case = _CASE_BY_PREP[m.group("prep").lower()]
+        if any(forms[case] == m.group("day").lower() for forms in WEEKDAYS):
+            return m
+    return None
+
+
+# последняя попытка: день недели в именительном падеже без предлога («отчёт - среда»)
+_BARE_WEEKDAY = re.compile(rf"\b(?P<day>{_NOM_ONLY})\b", re.I)
+_DATE_PREP = r"(?:к|до|на|по|срок\s*[:—–-]?)"
+_DATE = re.compile(
+    rf"\b{_DATE_PREP}\s+(\d{{1,2}})\.(\d{{1,2}})(?:\.(\d{{4}}|\d{{2}}))?(?![\d.]*\d)", re.I
+)
+_DATE_WORDS = re.compile(
+    rf"\b{_DATE_PREP}\s+(\d{{1,2}})\s+(" + "|".join(MONTHS) + r")(?:\s+(\d{4}))?\b", re.I
+)
+_BARE_DATE_WORDS = re.compile(r"\b(\d{1,2})\s+(" + "|".join(MONTHS) + r")(?:\s+(\d{4}))?\b", re.I)
 _NUMBER = "|".join(NUMBERS)
 _IN_N = re.compile(rf"\bчерез\s+(\d{{1,3}}|{_NUMBER})\s+(дн(?:ей|я|ь)|день|недел(?:ю|и|ь))\b", re.I)
-_END_OF = re.compile(r"\bдо\s+конца\s+(недели|месяца)\b", re.I)
+_END_OF = re.compile(r"\b(?:до|к)\s+конц[ау]\s+(недели|месяца|дня)\b", re.I)
+_THIS_WEEK = re.compile(r"\bна\s+этой\s+неделе\b", re.I)
 _NEXT_WEEK = re.compile(rf"\bна\s+следующей\s+неделе(?:\s+(?:в|во)\s+({_ACC}))?\b", re.I)
 _IN_WEEK = re.compile(r"\bчерез\s+неделю\b", re.I)
 _RELATIVE = (
-    (re.compile(r"\bпослезавтра\b", re.I), 2),
-    (re.compile(r"\bзавтра\b", re.I), 1),
+    (re.compile(r"\b(?:к\s+)?послезавтра(?:шн\w*(?:\s+дн\w*)?)?\b", re.I), 2),
+    (re.compile(r"\b(?:к\s+)?завтра(?:шн\w*(?:\s+дн\w*)?)?\b", re.I), 1),
     (re.compile(r"\bсегодня\b", re.I), 0),
 )
 _SPACES = re.compile(r"\s+")
@@ -214,6 +241,8 @@ def _year_for(day: int, month: int, today: date) -> int:
 
 
 def _end_of_period(period: str, today: date) -> date:
+    if period.lower() == "дня":
+        return today
     if period.lower() == "месяца":
         return today.replace(day=calendar.monthrange(today.year, today.month)[1])
     friday = today + timedelta(days=4 - today.weekday())
@@ -226,9 +255,14 @@ def _find_due(text: str, today: date) -> tuple[date | None, re.Match[str] | None
         if m.group(1):
             return monday + timedelta(days=_weekday_number(m.group(1))), m
         return _end_of_period("недели", monday), m
-    if m := _WEEKDAY.search(text):
-        word = m.group(2) or m.group(4) or m.group(6)
-        return _weekday_date(word, today, m.group(1) is not None), m
+    if m := _weekday_match(text):
+        number = _weekday_number(m.group("day"))
+        if (m.group("mod") or "").lower().startswith("следующ"):
+            monday = today + timedelta(days=7 - today.weekday())
+            return monday + timedelta(days=number), m
+        # «в среду», сказанное в среду, - следующая среда; «к среде» и «до среды» - сегодня
+        same_day_next_week = m.group("prep").lower() in {"в", "во", "на", "по"}
+        return _weekday_date(m.group("day"), today, same_day_next_week), m
     if m := _DATE.search(text):
         year = m.group(3)
         year_number = (2000 + int(year) if len(year) == 2 else int(year)) if year else None
@@ -246,9 +280,17 @@ def _find_due(text: str, today: date) -> tuple[date | None, re.Match[str] | None
         return today + timedelta(days=days), m
     if m := _END_OF.search(text):
         return _end_of_period(m.group(1), today), m
+    if m := _THIS_WEEK.search(text):
+        return _end_of_period("недели", today), m
     for pattern, delta in _RELATIVE:
         if m := pattern.search(text):
             return today + timedelta(days=delta), m
+    if m := _BARE_DATE_WORDS.search(text):
+        month = MONTHS.index(m.group(2).lower()) + 1
+        year_number = int(m.group(3)) if m.group(3) else _year_for(int(m.group(1)), month, today)
+        return _safe_date(year_number, month, int(m.group(1))), m
+    if m := _BARE_WEEKDAY.search(text):
+        return _weekday_date(m.group("day"), today, False), m
     for phrase in VAGUE_PHRASES:
         if m := re.search(rf"\b{re.escape(phrase)}\b", text, re.I):
             return None, m

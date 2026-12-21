@@ -58,6 +58,18 @@ def test_request_body_has_model_zero_temperature_and_schema() -> None:
     assert body["response_format"]["type"] == "json_schema"
 
 
+def test_reply_length_is_capped_and_local_model_gets_bounded_strings() -> None:
+    sent: list = []
+    make_client(ok_handler(sent)).complete("system", PAYLOAD, timeout=8)
+    make_client(ok_handler(sent), local=True).complete("system", PAYLOAD, timeout=8)
+    cloud, local = (json.loads(request.content) for request in sent)
+    assert cloud["max_tokens"] == local["max_tokens"] == 400
+    cloud_what = cloud["response_format"]["json_schema"]["schema"]["properties"]["what"]
+    local_what = local["response_format"]["json_schema"]["schema"]["properties"]["what"]
+    assert "maxLength" not in cloud_what
+    assert local_what["maxLength"] == 160
+
+
 def test_system_prompt_comes_from_argument_and_user_message_is_payload_only() -> None:
     sent: list = []
     make_client(ok_handler(sent)).complete("PROMPT-FROM-DB", PAYLOAD, timeout=8)

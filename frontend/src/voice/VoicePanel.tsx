@@ -4,7 +4,7 @@ import { AudioOutlined } from '@ant-design/icons'
 import { apiConfigured } from '../data/api'
 import type { Member } from '../types/models'
 import { formatDate } from '../utils/format'
-import { limit, type Proposal, type useRecorder } from './useRecorder'
+import { type Proposal, type useRecorder } from './useRecorder'
 import styles from './VoicePanel.module.css'
 
 type Props = {
@@ -18,7 +18,6 @@ type Props = {
 export default function VoicePanel({ audio, members, disabled, live, onChoose }: Props) {
   const [voice, setVoice] = useState(false)
   const [consent, setConsent] = useState(false)
-  const [continuous, setContinuous] = useState(false)
   const { phase, proposal } = audio
   const recording = phase === 'recording' || phase === 'paused'
   const active = phase !== 'idle'
@@ -32,32 +31,27 @@ export default function VoicePanel({ audio, members, disabled, live, onChoose }:
         {!apiConfigured ? <p>Для распознавания нужен сервер. В деморежиме доступен ручной ввод.</p>
           : !live && !active ? <p>Запись доступна только во время встречи.</p>
           : !active ? <>
-            <Checkbox checked={continuous} disabled={disabled} onChange={(e) => setContinuous(e.target.checked)}>Записывать встречу</Checkbox>
-            <p>{continuous
-              ? 'Каждые 55 секунд фрагмент отправляется на ваш сервер. Проверка после остановки, до одного предложения на фрагмент. На стыках возможны короткие пропуски.'
-              : 'Запишите одно решение. Через 55 секунд запись завершится и уйдёт на ваш сервер для распознавания.'} Аудио не сохраняется на диск.</p>
+            <p>Запись идёт, пока вы её не остановите, хоть всю встречу. По ходу записи речь уходит на ваш сервер, распознаётся и делится на поручения. После остановки каждое поручение предлагается на проверку отдельно. Аудио не сохраняется на диск.</p>
             <Checkbox checked={consent} onChange={(e) => setConsent(e.target.checked)}>
               Участники согласны на запись и обработку речи
             </Checkbox>
-            <Button type="primary" icon={<AudioOutlined />} disabled={!consent || disabled} onClick={() => audio.start(continuous)}>
+            <Button type="primary" icon={<AudioOutlined />} disabled={!consent || disabled} onClick={() => audio.start()}>
               Начать запись
             </Button>
-            <small>После проверки решения можно записать следующий фрагмент.</small>
           </> : null}
         {recording && <>
           <div className="actions">
             <Tag color={phase === 'paused' ? 'warning' : 'red'}>{phase === 'paused' ? 'Пауза' : 'Идёт запись'}</Tag>
-            <span>00:{String(audio.seconds).padStart(2, '0')} / 00:{limit}</span>
           </div>
           <div className="actions">
             <Button onClick={audio.pause}>{phase === 'paused' ? 'Продолжить' : 'Пауза'}</Button>
-            <Button type="primary" onClick={audio.finish}>{continuous ? 'Остановить запись' : 'Завершить и распознать'}</Button>
+            <Button type="primary" onClick={audio.finish}>Завершить и разобрать</Button>
           </div>
         </>}
         {(phase === 'permission' || phase === 'processing') && <div role="status" className="actions">
-          <Spin size="small" />{phase === 'permission' ? 'Разрешите доступ к микрофону' : 'Распознаём речь и выделяем решение…'}
+          <Spin size="small" />{phase === 'permission' ? 'Разрешите доступ к микрофону' : 'Дораспознаём последний фрагмент и выделяем поручения…'}
         </div>}
-        {continuous && active && <p>Готово предложений — {audio.ready}. В обработке и очереди — {audio.queued} из 4.</p>}
+        {active && phase !== 'review' && <p>Найдено поручений — {audio.ready}. В обработке — {audio.queued}.</p>}
         {audio.notice && audio.notice !== audio.error && <Alert type="warning" title={audio.notice} />}
         {audio.error && !proposal && <Alert type="error" title={audio.error} role="alert" />}
         {proposal && disabled && <p>Завершите правку текущего решения, чтобы перейти к следующему предложению.</p>}

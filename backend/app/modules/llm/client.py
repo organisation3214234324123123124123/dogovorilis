@@ -32,6 +32,17 @@ RESULT_SCHEMA: dict[str, Any] = {
 }
 
 
+# Локальной модели длину строк задаёт сама схема: иначе 1-2B модель пишет «question» без конца.
+# Облачным провайдерам схема уходит без maxLength - строгий режим его не везде принимает.
+LOCAL_RESULT_SCHEMA: dict[str, Any] = {
+    **RESULT_SCHEMA,
+    "properties": {
+        name: {**field, "maxLength": 160} if "string" in field["type"] else field
+        for name, field in RESULT_SCHEMA["properties"].items()
+    },
+}
+
+
 logger = logging.getLogger(__name__)
 
 
@@ -68,12 +79,15 @@ class OpenAICompatClient:
         api_key: str,
         model: str,
         transport: httpx.BaseTransport | None = None,
+        *,
+        local: bool = False,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.model = model
         self.provider = httpx.URL(self.base_url).host
         self.transport = transport
+        self.schema = LOCAL_RESULT_SCHEMA if local else RESULT_SCHEMA
 
     def _post(self, body: dict, timeout: float) -> httpx.Response:
         try:
@@ -93,13 +107,16 @@ class OpenAICompatClient:
         body = {
             "model": self.model,
             "temperature": 0,
+            # ответ - короткий JSON; маленькая локальная модель иначе пишет вопрос без конца,
+            # обрезанный ответ не пройдёт проверку, и поля заполнят правила
+            "max_tokens": 400,
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
             ],
             "response_format": {
                 "type": "json_schema",
-                "json_schema": {"name": "item_parse", "strict": True, "schema": RESULT_SCHEMA},
+                "json_schema": {"name": "item_parse", "strict": True, "schema": self.schema},
             },
         }
         resp = self._post(body, max(0, deadline - time.monotonic()))
@@ -164,4 +181,6 @@ def get_llm_client() -> LLMClient:
         elif settings.llm_api_key:
             logger.warning("Договор с провайдером не подтверждён: используется заглушка")
         return StubLLMClient()
-    return OpenAICompatClient(settings.llm_base_url, settings.llm_api_key, settings.llm_model)
+    return OpenAICompatClient(
+        settings.llm_base_url, settings.llm_api_key, settings.llm_model, local=settings.llm_is_local
+    )

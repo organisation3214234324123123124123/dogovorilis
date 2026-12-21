@@ -9,7 +9,8 @@ pytestmark = pytest.mark.fr("NFR-13")
 
 TOKEN = "test-link-token-xxxxxxxxxxxxxxxxxxxxxxxxxxx"
 ITEM_ID = str(uuid.uuid4())
-CLIENT_LOGGERS = ("httpx", "httpcore")
+# тестовый клиент пишет адрес сам: httpx, а с пакетами голоса - httpx2
+CLIENT_LOGGERS = ("httpx", "httpx2", "httpcore")
 
 
 def _server_text(caplog: pytest.LogCaptureFixture) -> str:

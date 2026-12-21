@@ -171,7 +171,8 @@ def test_no_token_reaches_logs(host, sc: Scenario, mailbox: Mailbox, caplog) -> 
     tokens = set(tokens_to(mailbox, sc.ivan))
     for token in tokens:
         page(host, token)
-    app_log = "\n".join(r.getMessage() for r in caplog.records if r.name != "httpx")
+    # адрес запроса пишет в лог сам тестовый клиент: httpx, а при пакетах голоса - httpx2
+    app_log = "\n".join(r.getMessage() for r in caplog.records if r.name not in {"httpx", "httpx2"})
     assert not any(token in app_log for token in tokens)
 
 

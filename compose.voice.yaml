@@ -1,9 +1,10 @@
 # Локальный стенд. Использовать вместе с compose.yaml и compose.override.yaml.
 x-app-env: &app-env
-  # Тот же Qwen разбирает и напечатанные решения: текст не уходит за пределы стенда.
+  # Та же локальная модель (LFM2-1.2B) разбирает и напечатанные решения:
+  # текст не уходит за пределы стенда. Сервис по-прежнему называется qwen, чтобы не менять адреса.
   LLM_API_KEY: ""
   LLM_BASE_URL: http://qwen:8080/v1
-  LLM_MODEL: qwen3.5-2b
+  LLM_MODEL: lfm2-1.2b
   LLM_TIMEOUT_SECONDS: "60"
   # На этот адрес ведут ссылки из писем.
   PUBLIC_BASE_URL: http://localhost:15173
@@ -23,7 +24,9 @@ services:
       ASR_MODEL_DIR: /home/app/models
       ASR_MAX_CONCURRENT: "1"
       ASR_QWEN_URL: http://qwen:8080/v1
-      ASR_QWEN_MODEL: qwen3.5-2b
+      ASR_QWEN_MODEL: lfm2-1.2b
+      # окно длинной записи (~900 знаков) на двух потоках CPU разбирается до полутора минут
+      ASR_QWEN_TIMEOUT: "180"
     volumes:
       - whisper:/home/app/models
   worker:
@@ -46,7 +49,7 @@ services:
     image: python:3.12-slim
     entrypoint: ["python", "/download.py"]
     volumes:
-      - ./scripts/download_qwen.py:/download.py:ro
+      - ./scripts/download_model.py:/download.py:ro
       - qwen:/models
   qwen:
     image: ghcr.io/ggml-org/llama.cpp:server
@@ -55,7 +58,7 @@ services:
         condition: service_completed_successfully
     volumes:
       - qwen:/models:ro
-    command: ["-m", "/models/qwen.gguf", "--alias", "qwen3.5-2b", "--host", "0.0.0.0", "--port", "8080", "-c", "2048", "-t", "2", "-np", "1", "--jinja", "--reasoning", "off"]
+    command: ["-m", "/models/lfm2.gguf", "--alias", "lfm2-1.2b", "--host", "0.0.0.0", "--port", "8080", "-c", "4096", "-t", "2", "-np", "1", "--jinja"]
 
 volumes:
   whisper:

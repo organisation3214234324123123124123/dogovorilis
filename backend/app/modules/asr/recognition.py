@@ -9,7 +9,8 @@ if TYPE_CHECKING:
     import numpy as np
     from faster_whisper import WhisperModel
 
-MAX_AUDIO_SECONDS = 60
+# Браузер шлёт фрагменты по 2 минуты; запас на нахлёст и медленную сеть.
+MAX_AUDIO_SECONDS = 300
 SAMPLE_RATE = 16_000
 AUDIO_FORMATS = {"audio/webm": "matroska", "audio/ogg": "ogg", "audio/mp4": "mov"}
 _model_lock = Lock()
@@ -26,7 +27,7 @@ def _deny_external_io(*args: object) -> None:
 
 
 def _too_long() -> ValidationFailed:
-    return ValidationFailed("Запись длиннее 60 секунд", code="AUDIO_TOO_LONG")
+    return ValidationFailed("Фрагмент длиннее 5 минут", code="AUDIO_TOO_LONG")
 
 
 def _decode(audio: bytes, media_type: str) -> "np.ndarray":
@@ -76,9 +77,7 @@ def _decode(audio: bytes, media_type: str) -> "np.ndarray":
 def _model(name: str, cache_dir: str) -> "WhisperModel":
     from faster_whisper import WhisperModel
 
-    return WhisperModel(
-        name, device="cpu", compute_type="int8", download_root=cache_dir or None
-    )
+    return WhisperModel(name, device="cpu", compute_type="int8", download_root=cache_dir or None)
 
 
 def transcribe(audio: bytes, media_type: str, model: str, cache_dir: str) -> str:

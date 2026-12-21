@@ -622,6 +622,10 @@ components:
           minLength: 1
           title: Raw Text
           type: string
+        reviewed_voice:
+          anyOf:
+          - $ref: '#/components/schemas/ReviewedVoiceFields'
+          - type: 'null'
       required:
       - raw_text
       title: ItemCreate
@@ -1904,6 +1908,28 @@ components:
       - done_since_last
       title: ReviewRead
       type: object
+    ReviewedVoiceFields:
+      properties:
+        assignee_person_id:
+          anyOf:
+          - format: uuid
+            type: string
+          - type: 'null'
+          title: Assignee Person Id
+        done_criteria:
+          anyOf:
+          - maxLength: 500
+            type: string
+          - type: 'null'
+          title: Done Criteria
+        due_date:
+          anyOf:
+          - format: date
+            type: string
+          - type: 'null'
+          title: Due Date
+      title: ReviewedVoiceFields
+      type: object
     SendRequest:
       properties:
         confirm_open_gaps:
@@ -2301,6 +2327,134 @@ components:
       - timezone
       - created_at
       title: UserRead
+      type: object
+    VoiceDecision:
+      properties:
+        assignee_id:
+          anyOf:
+          - format: uuid
+            type: string
+          - type: 'null'
+          title: Assignee Id
+        done_criteria:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Done Criteria
+        due_date:
+          anyOf:
+          - format: date
+            type: string
+          - type: 'null'
+          title: Due Date
+        manual:
+          title: Manual
+          type: boolean
+        text:
+          title: Text
+          type: string
+      required:
+      - text
+      - assignee_id
+      - due_date
+      - done_criteria
+      - manual
+      title: VoiceDecision
+      type: object
+    VoiceDecisions:
+      properties:
+        decisions:
+          items:
+            $ref: '#/components/schemas/VoiceDecision'
+          title: Decisions
+          type: array
+      required:
+      - decisions
+      title: VoiceDecisions
+      type: object
+    VoiceDraft:
+      description: Первое предложение в полях верхнего уровня, все предложения фрагмента
+        - в decisions.
+      properties:
+        assignee_id:
+          anyOf:
+          - format: uuid
+            type: string
+          - type: 'null'
+          title: Assignee Id
+        decisions:
+          items:
+            $ref: '#/components/schemas/VoiceDecision'
+          title: Decisions
+          type: array
+        done_criteria:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Done Criteria
+        due_date:
+          anyOf:
+          - format: date
+            type: string
+          - type: 'null'
+          title: Due Date
+        manual:
+          title: Manual
+          type: boolean
+        text:
+          title: Text
+          type: string
+        transcript:
+          title: Transcript
+          type: string
+      required:
+      - text
+      - assignee_id
+      - due_date
+      - done_criteria
+      - manual
+      - transcript
+      - decisions
+      title: VoiceDraft
+      type: object
+    VoiceTranscript:
+      description: Расшифровка одного фрагмента длинной записи; пустая, если в нём
+        только тишина.
+      properties:
+        transcript:
+          title: Transcript
+          type: string
+      required:
+      - transcript
+      title: VoiceTranscript
+      type: object
+    VoiceWindow:
+      description: 'Кусок расшифровки для разбора. Поручения берутся только из text.
+
+
+        before и after - соседние предложения: по ним модель понимает, о чём речь,
+        а поручение,
+
+        сказанное на стыке, достаётся тому окну, в котором оно закончилось.'
+      properties:
+        after:
+          default: ''
+          maxLength: 2000
+          title: After
+          type: string
+        before:
+          default: ''
+          maxLength: 2000
+          title: Before
+          type: string
+        text:
+          maxLength: 4000
+          minLength: 1
+          title: Text
+          type: string
+      required:
+      - text
+      title: VoiceWindow
       type: object
   securitySchemes:
     APIKeyCookie:
@@ -3788,6 +3942,263 @@ paths:
       - APIKeyCookie: []
       - OAuth2PasswordBearer: []
       summary: Текст итога для мессенджера
+      tags:
+      - meetings
+  /api/v1/meetings/{meeting_id}/voice:
+    post:
+      operationId: voice_api_v1_meetings__meeting_id__voice_post
+      parameters:
+      - in: path
+        name: meeting_id
+        required: true
+        schema:
+          format: uuid
+          title: Meeting Id
+          type: string
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              properties:
+                audio:
+                  format: binary
+                  type: string
+              required:
+              - audio
+              type: object
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VoiceDraft'
+          description: Successful Response
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+            application/problem+json: {}
+          description: Нет сессии или она истекла
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+            application/problem+json: {}
+          description: Объекта нет или он чужой
+        '408':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+            application/problem+json: {}
+          description: Request Timeout
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+            application/problem+json: {}
+          description: Конфликт состояния; конкретная причина в поле code
+        '413':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+            application/problem+json: {}
+          description: Request Entity Too Large
+        '415':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+            application/problem+json: {}
+          description: Unsupported Media Type
+        '422':
+          content:
+            application/problem+json:
+              schema: *id001
+          description: Неверные данные; причина в поле code
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+            application/problem+json: {}
+          description: Превышен лимит, см. Retry-After
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+            application/problem+json: {}
+          description: Service Unavailable
+      security:
+      - APIKeyCookie: []
+      - OAuth2PasswordBearer: []
+      summary: Распознать голосовой черновик решения
+      tags:
+      - meetings
+  /api/v1/meetings/{meeting_id}/voice/decisions:
+    post:
+      operationId: voice_decisions_api_v1_meetings__meeting_id__voice_decisions_post
+      parameters:
+      - in: path
+        name: meeting_id
+        required: true
+        schema:
+          format: uuid
+          title: Meeting Id
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoiceWindow'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VoiceDecisions'
+          description: Successful Response
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+            application/problem+json: {}
+          description: Нет сессии или она истекла
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+            application/problem+json: {}
+          description: Объекта нет или он чужой
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+            application/problem+json: {}
+          description: Конфликт состояния; конкретная причина в поле code
+        '422':
+          content:
+            application/problem+json:
+              schema: *id001
+          description: Неверные данные; причина в поле code
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+            application/problem+json: {}
+          description: Service Unavailable
+      security:
+      - APIKeyCookie: []
+      - OAuth2PasswordBearer: []
+      summary: Выделить поручения из куска расшифровки
+      tags:
+      - meetings
+  /api/v1/meetings/{meeting_id}/voice/transcript:
+    post:
+      operationId: voice_transcript_api_v1_meetings__meeting_id__voice_transcript_post
+      parameters:
+      - in: path
+        name: meeting_id
+        required: true
+        schema:
+          format: uuid
+          title: Meeting Id
+          type: string
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              properties:
+                audio:
+                  format: binary
+                  type: string
+              required:
+              - audio
+              type: object
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VoiceTranscript'
+          description: Successful Response
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+            application/problem+json: {}
+          description: Нет сессии или она истекла
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+            application/problem+json: {}
+          description: Объекта нет или он чужой
+        '408':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+            application/problem+json: {}
+          description: Request Timeout
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+            application/problem+json: {}
+          description: Конфликт состояния; конкретная причина в поле code
+        '413':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+            application/problem+json: {}
+          description: Request Entity Too Large
+        '415':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+            application/problem+json: {}
+          description: Unsupported Media Type
+        '422':
+          content:
+            application/problem+json:
+              schema: *id001
+          description: Неверные данные; причина в поле code
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+            application/problem+json: {}
+          description: Превышен лимит, см. Retry-After
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+            application/problem+json: {}
+          description: Service Unavailable
+      security:
+      - APIKeyCookie: []
+      - OAuth2PasswordBearer: []
+      summary: Распознать фрагмент длинной записи
       tags:
       - meetings
   /api/v1/p/{token}:
