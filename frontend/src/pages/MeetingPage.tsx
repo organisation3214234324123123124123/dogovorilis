@@ -69,7 +69,7 @@ export default function MeetingPage() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const audio = useRecorder(meetingId)
-  const fromVoice = useRef(false)
+  const [voiceTranscript, setVoiceTranscript] = useState('')
   const pending = audio.phase !== 'idle'
   const protect = (pending || dirty) && !!meeting && meeting.status !== 'sent'
   useBlocker(({ currentLocation, nextLocation }) =>
@@ -142,7 +142,7 @@ export default function MeetingPage() {
     : Date.parse(meeting.startedAt) + series.durationMinutes * 60000
 
   function reset() {
-    fromVoice.current = false
+    setVoiceTranscript('')
     base.current = undefined
     form.setFieldsValue({
       text: '',
@@ -166,16 +166,16 @@ export default function MeetingPage() {
       doneCriteria: proposal.done_criteria ?? undefined,
       consentedInMeeting: false,
     }
-    fromVoice.current = true
+    setVoiceTranscript(proposal.transcript)
     form.setFieldsValue(fields)
     setDirty(true)
     setError('')
     audio.next()
-    if (accept) void save(fields)
+    if (accept) void save(fields, true)
     else form.scrollToField('text', { focus: true })
   }
 
-  async function save(values: Fields) {
+  async function save(values: Fields, fromVoice = Boolean(voiceTranscript)) {
     if (busy) return
     if (editingId && (!editing || editing.version !== base.current?.version)) {
       setError(
@@ -212,7 +212,7 @@ export default function MeetingPage() {
               saved = item
             },
             base.current ?? editing,
-            fromVoice.current,
+            fromVoice,
           )
         } catch (reason) {
           if (saved) {
@@ -344,6 +344,12 @@ export default function MeetingPage() {
         <div className={'workspace ' + styles.columns}>
           <section className="panel stack">
             <h3>{editing ? 'Изменить решение' : 'Новое решение'}</h3>
+            {voiceTranscript && (
+              <details className="muted">
+                <summary>Исходная расшифровка</summary>
+                <p>{voiceTranscript}</p>
+              </details>
+            )}
             {!editingId && <VoicePanel audio={audio} members={series.members} disabled={busy || dirty}
               live={meeting.status === 'live'} onChoose={choose} />}
             <Form

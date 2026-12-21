@@ -23,7 +23,7 @@ from typing import TypedDict
 
 import httpx
 
-from app.modules.items.parsing import _lemmas, _morph, _norm, name_matches, parse_line
+from app.modules.items.parsing import WEEKDAYS, _lemmas, _morph, _norm, name_matches, parse_line
 from app.modules.llm.grounding import quoted
 
 MAX_DECISIONS = 5
@@ -376,6 +376,55 @@ def _draft(
     return draft, quote
 
 
+_COMMITMENT = re.compile(
+    r"(?:(?:так|итак|ну|значит|хорошо)\b[,\s.]+)*"
+    r"(?P<name>[а-яё-]+(?:\s+[а-яё-]+)?)\s+"
+    r"(?:возьм[её]т|бер[её]т)\s+на\s+себя\s+задачу\s*[:—-]?\s+"
+    r"(?P<task>[^.!?;]+)[.!]?",
+    re.I,
+)
+_ON_WEEKDAY = re.compile(r"\s+на\s+(" + "|".join(day[0] for day in WEEKDAYS) + r")$", re.I)
+
+
+def _commitment(transcript: str, members: dict[str, str], today: date) -> Draft | None:
+    """Разбираем явное поручение до запроса к модели, не меняя расшифровку."""
+    match = _COMMITMENT.fullmatch(" ".join(transcript.split()))
+    if not match or re.search(r"\b(?:не|или)\b", match["name"], re.I):
+        return None
+    participants = [_Participant(key, name) for key, name in members.items()]
+    person = parse_line(match["name"], today, participants).assignee_person_id
+    # Парсер допускает совпадение только по имени. Не игнорируем чужую фамилию.
+    if (
+        person
+        and len(match["name"].split()) == 2
+        and _flat(match["name"]) != _flat(members[person])
+    ):
+        person = None
+
+    task = match["task"].strip()
+    # Только в голосовом поручении «на пятницу» в конце означает «в пятницу».
+    normalized = _ON_WEEKDAY.sub(r" в \1", task)
+    parsed = parse_line(normalized, today, ())
+    due = parsed.due_date
+    if parsed.due_text:
+        if not due or due < today or not normalized.endswith(parsed.due_text):
+            return None
+        before = normalized.removesuffix(parsed.due_text).rstrip(" ,—-")
+        if not before or re.search(r"\b(?:не|или|либо)$", before, re.I):
+            return None
+        if _ON_WEEKDAY.search(before) or parse_line(before, today, ()).due_text:
+            return None
+        task = before
+    task = re.sub(r"\bб[эе]к[эе]нд\b", "бэкенд", task, flags=re.I)
+    return {
+        "text": task[:1].upper() + task[1:],
+        "assignee_id": person,
+        "due_date": due.isoformat() if due else None,
+        "done_criteria": None,
+        "manual": not person or not due,
+    }
+
+
 def _ask(transcript: str) -> list[object]:
     base_url = os.environ.get("ASR_QWEN_URL", "http://127.0.0.1:8080/v1").rstrip("/")
     model = os.environ.get("ASR_QWEN_MODEL", "lfm2-1.2b")
@@ -426,6 +475,8 @@ def extract(transcript: str, members: dict[str, str], today: date) -> list[Draft
     ]
     if not transcript.strip():
         return fallback
+    if local := _commitment(transcript, members, today):
+        return [local]
     try:
         raw = _ask(transcript)
     except _ASK_ERRORS:
@@ -455,10 +506,15 @@ def extract_window(
     if not text.strip():
         return []
     window = " ".join(part.strip() for part in (before, text, after) if part.strip())
+    # «Иван возьмёт на себя задачу …» разбираем правилами, модель для таких фраз не нужна
+    sentences = [part.strip() for part in _SENTENCE.split(text) if part.strip()]
+    local = {_flat(s): d for s in sentences if (d := _commitment(s, members, today))}
+    if local and len(local) == len(sentences):
+        return list(local.values())
     try:
         raw = _ask(window)
     except _ASK_ERRORS:
-        return [
+        return list(local.values()) or [
             {
                 "text": text.strip(),
                 "assignee_id": None,
@@ -472,12 +528,14 @@ def extract_window(
     end = start + len(body)
     flat = _flat(window)
     people = [_Participant(person_id, name) for person_id, name in members.items()]
-    drafts: list[Draft] = []
+    drafts: list[Draft] = list(local.values())
     for item in raw:
         found = _draft(item, window, today, people)
         if not found:
             continue
         draft, quote = found[0], _flat(found[1])
+        if any(quote in sentence or sentence in quote for sentence in local):
+            continue
         ends = (m.end() for m in re.finditer(rf"(?<!\w){re.escape(quote)}(?!\w)", flat))
         if not any(start < stop <= end for stop in ends):
             continue

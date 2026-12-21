@@ -349,3 +349,19 @@ def test_small_talk_is_not_a_task(monkeypatch):
     ]
     fake_model(monkeypatch, {"decisions": talk})
     assert voice.extract(transcript, MEMBERS, TODAY)[0]["text"] == transcript
+
+
+def test_explicit_commitment_skips_model_in_window(monkeypatch):
+    def unused(_):
+        raise AssertionError("модель не нужна")
+
+    monkeypatch.setattr(voice, "_ask", unused)
+    members = MEMBERS | {"ivan": "Иван Петров"}
+    (draft,) = voice.extract_window(
+        "", "Иван возьмёт на себя задачу подготовить отчёт на пятницу.", "", members, TODAY
+    )
+    assert (draft["text"], draft["assignee_id"], draft["due_date"]) == (
+        "Подготовить отчёт",
+        "ivan",
+        "2026-12-18",
+    )
