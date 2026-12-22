@@ -9,7 +9,15 @@
   border-radius: 8px;
   background: #fafafa;
 }
-.box small { color: #595959; font-size: 12px; }
+.card {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid #91caff;
+  border-radius: 8px;
+  background: #fff;
+}
+.card small, .box small { color: #595959; font-size: 12px; }
 .box :global(.ant-btn) { height: auto; white-space: normal; min-height: 32px; }
 @media (max-width: 560px) {
   .box { padding: 10px; }

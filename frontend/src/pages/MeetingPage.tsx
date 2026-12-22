@@ -170,7 +170,7 @@ export default function MeetingPage() {
     form.setFieldsValue(fields)
     setDirty(true)
     setError('')
-    audio.next()
+    audio.dismiss(proposal)
     if (accept) void save(fields, true)
     else form.scrollToField('text', { focus: true })
   }

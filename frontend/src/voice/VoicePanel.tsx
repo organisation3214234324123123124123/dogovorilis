@@ -18,10 +18,10 @@ type Props = {
 export default function VoicePanel({ audio, members, disabled, live, onChoose }: Props) {
   const [voice, setVoice] = useState(false)
   const [consent, setConsent] = useState(false)
-  const { phase, proposal } = audio
+  const { phase, drafts } = audio
   const recording = phase === 'recording' || phase === 'paused'
   const active = phase !== 'idle'
-  const assignee = members.find((member) => member.id === proposal?.assignee_id)
+  const name = (id: string | null) => members.find((member) => member.id === id)?.name
   return (
     <div className={styles.wrap}>
       <Segmented block options={['Вручную', 'Голосом']} value={voice ? 'Голосом' : 'Вручную'}
@@ -31,7 +31,7 @@ export default function VoicePanel({ audio, members, disabled, live, onChoose }:
         {!apiConfigured ? <p>Для распознавания нужен сервер. В деморежиме доступен ручной ввод.</p>
           : !live && !active ? <p>Запись доступна только во время встречи.</p>
           : !active ? <>
-            <p>Запись идёт, пока вы её не остановите, хоть всю встречу. По ходу записи речь уходит на ваш сервер, распознаётся и делится на поручения. После остановки каждое поручение предлагается на проверку отдельно. Аудио не сохраняется на диск.</p>
+            <p>Говорите как обычно, хоть всю встречу. Как только в речи прозвучит поручение, здесь появится карточка: примите её одним нажатием, запись при этом продолжится. Аудио не сохраняется на диск.</p>
             <Checkbox checked={consent} onChange={(e) => setConsent(e.target.checked)}>
               Участники согласны на запись и обработку речи
             </Checkbox>
@@ -39,45 +39,42 @@ export default function VoicePanel({ audio, members, disabled, live, onChoose }:
               Начать запись
             </Button>
           </> : null}
-        {recording && <>
-          <div className="actions">
-            <Tag color={phase === 'paused' ? 'warning' : 'red'}>{phase === 'paused' ? 'Пауза' : 'Идёт запись'}</Tag>
-          </div>
-          <div className="actions">
-            <Button onClick={audio.pause}>{phase === 'paused' ? 'Продолжить' : 'Пауза'}</Button>
-            <Button type="primary" onClick={audio.finish}>Завершить и разобрать</Button>
-          </div>
-        </>}
-        {(phase === 'permission' || phase === 'processing') && <div role="status" className="actions">
-          <Spin size="small" />{phase === 'permission' ? 'Разрешите доступ к микрофону' : 'Дораспознаём последний фрагмент и выделяем поручения…'}
+        {recording && <div className="actions">
+          <Tag color={phase === 'paused' ? 'warning' : 'red'}>{phase === 'paused' ? 'Пауза' : 'Идёт запись'}</Tag>
+          <Button onClick={audio.pause}>{phase === 'paused' ? 'Продолжить' : 'Пауза'}</Button>
+          <Button onClick={audio.finish}>Остановить запись</Button>
         </div>}
-        {active && phase !== 'review' && <p>Найдено поручений — {audio.ready}. В обработке — {audio.queued}.</p>}
+        {(phase === 'permission' || (active && audio.queued > 0)) && <div role="status" className="actions">
+          <Spin size="small" />
+          {phase === 'permission' ? 'Разрешите доступ к микрофону' : 'Слушаем и ищем поручения…'}
+        </div>}
         {audio.notice && audio.notice !== audio.error && <Alert type="warning" title={audio.notice} />}
-        {audio.error && !proposal && <Alert type="error" title={audio.error} role="alert" />}
-        {proposal && disabled && <p>Завершите правку текущего решения, чтобы перейти к следующему предложению.</p>}
-        {proposal && !disabled && <>
-          <h3>Проверьте предложение</h3>
-          <p className="muted">Распознано · {proposal.transcript}</p>
-          <strong>{proposal.text}</strong>
-          <p>{assignee?.name || 'Исполнитель не указан'} · {proposal.due_date ? formatDate(proposal.due_date) : 'Срок не указан'}</p>
-          {proposal.done_criteria && <p>Готово, когда {proposal.done_criteria}</p>}
-          {proposal.manual && <Alert type="warning" title="Проверьте текст и заполните недостающие поля вручную." />}
-          <div className="actions">
-            <Button type="primary" onClick={() => onChoose(proposal, true)} disabled={disabled || proposal.text.length > 1000}>Принять</Button>
-            <Button onClick={() => onChoose(proposal, false)} disabled={disabled}>Изменить</Button>
-            <Button onClick={audio.next} disabled={disabled}>Отклонить</Button>
-          </div>
-        </>}
-        {active && !proposal && <div className="actions">
+        {audio.error && !drafts.length && <Alert type="error" title={audio.error} role="alert" />}
+        {drafts.length > 0 && disabled && <p>Сохраните или отмените текущее решение, чтобы принять следующую карточку.</p>}
+        {drafts.map((proposal, index) => (
+          <article key={proposal.text + index} className={styles.card} aria-label="Предложенное поручение">
+            <strong>{proposal.text}</strong>
+            <span>{name(proposal.assignee_id) || 'Исполнитель не указан'} · {proposal.due_date ? formatDate(proposal.due_date) : 'Срок не указан'}</span>
+            {proposal.done_criteria && <span>Готово, когда {proposal.done_criteria}</span>}
+            <small>Сказано: {proposal.transcript}</small>
+            {proposal.manual && <small>Недостающие поля можно заполнить через «Изменить».</small>}
+            <div className="actions">
+              <Button type="primary" onClick={() => onChoose(proposal, true)} disabled={disabled || proposal.text.length > 1000}>Принять</Button>
+              <Button onClick={() => onChoose(proposal, false)} disabled={disabled}>Изменить</Button>
+              <Button onClick={() => audio.dismiss(proposal)}>Отклонить</Button>
+            </div>
+          </article>
+        ))}
+        {active && <div className="actions">
           {phase === 'failed' && audio.queued > 0 && <>
             <Button onClick={() => audio.retry()}>Повторить распознавание</Button>
             <Button onClick={() => audio.retry(true)}>Пропустить фрагмент</Button>
           </>}
-          {audio.ready + audio.queued > 0 || recording
-            ? <Popconfirm title="Удалить всю запись и непроверенные предложения?" okText="Удалить" cancelText="Оставить" onConfirm={audio.cancel}>
-                <Button>Отменить запись</Button>
+          {drafts.length + audio.queued > 0 || recording
+            ? <Popconfirm title="Остановить запись и удалить непринятые карточки?" okText="Удалить" cancelText="Оставить" onConfirm={audio.cancel}>
+                <Button danger>Отменить запись</Button>
               </Popconfirm>
-            : <Button onClick={audio.cancel}>Отменить</Button>}
+            : <Button onClick={audio.cancel}>Закрыть</Button>}
         </div>}
       </section>}
     </div>

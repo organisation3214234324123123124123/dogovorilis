@@ -14,13 +14,14 @@ type Window = { before: string; text: string; after: string }
 
 type Phase = 'idle' | 'permission' | 'recording' | 'paused' | 'processing' | 'review' | 'failed'
 
-// Запись идёт, пока её не остановят. Под капотом она режется на фрагменты по 2 минуты
-// с нахлёстом, чтобы на стыках не терялись слова: каждый фрагмент распознаётся сразу.
-const segmentMs = 120_000
+// Запись идёт, пока её не остановят. Под капотом она режется на фрагменты по 15 секунд
+// с нахлёстом, чтобы на стыках не терялись слова: каждый фрагмент распознаётся сразу,
+// и карточка поручения появляется через несколько секунд после сказанной фразы.
+const segmentMs = 15_000
 const overlapMs = 1_500
 const maxSize = 10 * 1024 * 1024
-// Расшифровка разбирается окнами примерно по 900 знаков с двумя соседними предложениями
-// с каждой стороны: так модель видит контекст, а поручение на стыке не теряется.
+// Каждая законченная фраза сразу уходит на разбор (до ~900 знаков за раз) вместе с двумя
+// предыдущими предложениями и ещё не законченной фразой: так модель видит контекст.
 const windowChars = 900
 const contextSentences = 2
 
@@ -41,6 +42,7 @@ type Session = {
   extracting: boolean
   drafts: Proposal[]
   seen: Set<string>
+  found: boolean
 }
 
 const flat = (text: string) => text.toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean)
@@ -80,7 +82,9 @@ export function sentences(text: string): string[] {
   return out
 }
 
-/** Новые окна для разбора. Пока запись идёт, последнее предложение может дописаться, его не трогаем. */
+/** Новые окна для разбора: все законченные фразы, которые ещё не разбирали.
+ * Пока запись идёт, последнее предложение может дописаться в следующем фрагменте: его не трогаем,
+ * но показываем модели как продолжение. */
 export function nextWindows(text: string, consumed: number, final: boolean): { windows: Window[]; consumed: number } {
   const all = sentences(text)
   const ready = final ? all.length : Math.max(all.length - 1, 0)
@@ -90,7 +94,6 @@ export function nextWindows(text: string, consumed: number, final: boolean): { w
     let end = start
     let size = 0
     while (end < ready && size < windowChars) size += all[end++].length + 1
-    if (!final && (size < windowChars || end + contextSentences > ready)) break
     windows.push({
       before: all.slice(Math.max(start - contextSentences, 0), start).join(' '),
       text: all.slice(start, end).join(' '),
@@ -121,17 +124,17 @@ export function useRecorder(meetingId: string) {
   const [phase, setPhase] = useState<Phase>('idle')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [proposal, setProposal] = useState<Proposal>()
-  const [counts, setCounts] = useState({ ready: 0, queued: 0 })
+  const [drafts, setDrafts] = useState<Proposal[]>([])
+  const [queued, setQueued] = useState(0)
   const session = useRef<Session | null>(null)
 
   function cancel() {
     dispose(session.current)
     session.current = null
-    setProposal(undefined)
+    setDrafts([])
     setError('')
     setNotice('')
-    setCounts({ ready: 0, queued: 0 })
+    setQueued(0)
     setPhase('idle')
   }
 
@@ -148,18 +151,19 @@ export function useRecorder(meetingId: string) {
 
   function refresh(s: Session) {
     if (s.controller.signal.aborted) return
-    setCounts({ ready: s.drafts.length, queued: s.clips.length + s.windows.length + (s.transcribing || s.extracting ? 1 : 0) })
+    // карточки видны сразу, ещё во время записи
+    setDrafts([...s.drafts])
+    setQueued(s.clips.length + s.windows.length + (s.transcribing || s.extracting ? 1 : 0))
     if (!s.stopping || recording(s)) return
     if (busy(s) && !s.failure) return setPhase('processing')
-    setProposal(s.drafts[0])
     setError(s.failure)
     if (s.drafts.length) setPhase('review')
     else if (s.failure) setPhase('failed')
-    else {
+    else if (!s.found) {
       s.failure = 'Поручений в записи не найдено. Запишите ещё раз или введите решение вручную.'
       setError(s.failure)
       setPhase('failed')
-    }
+    } else cancel()  // все карточки разобраны
   }
 
   function plan(s: Session, final: boolean) {
@@ -184,6 +188,7 @@ export function useRecorder(meetingId: string) {
           const key = decision.text.trim().toLowerCase()
           if (!key || s.seen.has(key)) continue
           s.seen.add(key)
+          s.found = true
           s.drafts.push({ ...decision, transcript: piece.text })
         }
         refresh(s)
@@ -255,11 +260,11 @@ export function useRecorder(meetingId: string) {
     })
   }
 
-  function next() {
+  /** Карточка принята или отклонена: убираем её, запись и разбор идут дальше. */
+  function dismiss(proposal: Proposal) {
     const s = session.current
     if (!s) return
-    s.drafts.shift()
-    if (!s.drafts.length) return cancel()
+    s.drafts = s.drafts.filter((draft) => draft !== proposal)
     refresh(s)
   }
 
@@ -326,7 +331,7 @@ export function useRecorder(meetingId: string) {
     const s: Session = {
       controller: new AbortController(), closing: new Set(), mimeType: '', stopping: false, failure: '',
       clips: [], transcribing: false, transcript: '', consumed: 0, windows: [], extracting: false,
-      drafts: [], seen: new Set(),
+      drafts: [], seen: new Set(), found: false,
     }
     session.current = s
     const { signal } = s.controller
@@ -369,5 +374,5 @@ export function useRecorder(meetingId: string) {
     media.stream.getTracks().forEach((track) => { track.enabled = resume })
     setPhase(resume ? 'recording' : 'paused')
   }
-  return { phase, error, notice, proposal, start, finish, pause, cancel, retry, next, ...counts }
+  return { phase, error, notice, drafts, queued, start, finish, pause, cancel, retry, dismiss }
 }

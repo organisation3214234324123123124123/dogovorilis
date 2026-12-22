@@ -365,3 +365,31 @@ def test_explicit_commitment_skips_model_in_window(monkeypatch):
         "ivan",
         "2026-12-18",
     )
+
+
+def test_small_talk_window_does_not_wait_for_model(monkeypatch):
+    def unused(_):
+        raise AssertionError("модель не нужна")
+
+    monkeypatch.setattr(voice, "_ask", unused)
+    talk = "Вчера выкатили релиз. Всё прошло нормально, вопросов нет."
+    assert voice.extract_window("", talk, "", MEMBERS, TODAY) == []
+
+
+def test_doer_and_date_said_earlier_in_sentence(monkeypatch):
+    transcript = "Марина, созвонись с банком завтра и пришли протокол."
+    fake_model(
+        monkeypatch, {"decisions": [{"quote": "пришли протокол", "task": "Прислать протокол"}]}
+    )
+    (draft,) = voice.extract(transcript, MEMBERS, TODAY)
+    assert (draft["text"], draft["assignee_id"], draft["due_date"]) == (
+        "Прислать протокол",
+        "marina",
+        "2026-12-17",
+    )
+
+
+def test_model_is_asked_for_short_fields_only():
+    item = voice._SCHEMA["properties"]["decisions"]["items"]
+    assert item["required"] == ["quote", "task"]
+    assert item["properties"]["task"]["maxLength"] == 100
